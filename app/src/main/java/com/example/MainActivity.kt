@@ -152,6 +152,7 @@ private fun AudiumApp(
     val discoverState by viewModel.discoverState.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val subscribingFeedUrl by viewModel.isSubscribingFeed.collectAsStateWithLifecycle()
+    val opmlState by viewModel.opmlState.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
 
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -179,6 +180,29 @@ private fun AudiumApp(
                 notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
+    }
+
+    // Zero-permission SAF launchers for OPML import and export
+    val importOpmlLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) viewModel.importOpmlFromUri(uri)
+    }
+
+    val exportOpmlLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/x-opml"),
+    ) { uri ->
+        if (uri != null) viewModel.exportOpmlToUri(uri)
+    }
+
+    fun launchOpmlImport() {
+        importOpmlLauncher.launch(
+            arrayOf("text/x-opml", "text/xml", "application/xml", "application/octet-stream", "*/*"),
+        )
+    }
+
+    fun launchOpmlExport() {
+        exportOpmlLauncher.launch("audium_subscriptions.opml")
     }
 
     // Keep screen awake when full player is open and setting is enabled
@@ -396,6 +420,7 @@ private fun AudiumApp(
                                     viewModel.subscribeByFeedUrl(feedUrl, artwork)
                                 },
                                 onAddRssUrlClick = { showAddRssDialog = true },
+                                onImportOpmlClick = ::launchOpmlImport,
                             )
                         }
 
@@ -492,12 +517,15 @@ private fun AudiumApp(
                             SettingsScreen(
                                 preferences = preferences,
                                 folderSummaries = folderSummaries,
+                                opmlState = opmlState,
                                 bottomPaddingDp = contentBottomPadding,
                                 onBackClick = { navController.popBackStack() },
                                 onWifiAutoDownloadChange = viewModel::setWifiAutoDownload,
                                 onAutoDeletePlayedChange = viewModel::setAutoDeletePlayed,
                                 onDefaultSpeedChange = viewModel::setPlaybackSpeed,
                                 onKeepScreenAwakeChange = viewModel::setKeepScreenAwake,
+                                onImportOpmlClick = ::launchOpmlImport,
+                                onExportOpmlClick = ::launchOpmlExport,
                             )
                         }
                     }

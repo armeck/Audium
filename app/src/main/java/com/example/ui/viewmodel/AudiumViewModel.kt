@@ -1,6 +1,7 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AudiumApplication
@@ -13,6 +14,7 @@ import com.example.data.local.PodcastEntity
 import com.example.data.local.PodcastWithMeta
 import com.example.data.remote.ItunesPodcastDto
 import com.example.playback.PlaybackUiState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +26,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+sealed interface OpmlTransferState {
+    data object Idle : OpmlTransferState
+    data class Importing(val current: Int, val total: Int, val currentTitle: String) : OpmlTransferState
+    data object Exporting : OpmlTransferState
+}
 
 sealed interface DiscoverUiState {
     data object Idle : DiscoverUiState
@@ -77,6 +86,9 @@ class AudiumViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _isSubscribingFeed = MutableStateFlow<String?>(null)
     val isSubscribingFeed: StateFlow<String?> = _isSubscribingFeed.asStateFlow()
+
+    private val _opmlState = MutableStateFlow<OpmlTransferState>(OpmlTransferState.Idle)
+    val opmlState: StateFlow<OpmlTransferState> = _opmlState.asStateFlow()
 
     private val _events = MutableSharedFlow<UiMessageEvent>(extraBufferCapacity = 16)
     val events: SharedFlow<UiMessageEvent> = _events.asSharedFlow()
@@ -348,6 +360,55 @@ class AudiumViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setKeepScreenAwake(enabled: Boolean) {
         viewModelScope.launch { repository.preferencesRepository.setKeepScreenAwake(enabled) }
+    }
+
+    // ---------- OPML Import / Export ----------
+
+    fun importOpmlFromUri(uri: Uri) {
+        if (_opmlState.value !is OpmlTransferState.Idle) return
+        viewModelScope.launch {
+            _opmlState.value = OpmlTransferState.Importing(0, 0, "Reading OPML file...")
+            runCatching {
+                val xmlContent = withContext(Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                        it.readText()
+                    } ?: throw IllegalStateException("Could not open the selected file.")
+                }
+                repository.importOpml(xmlContent) { current, total, title ->
+                    _opmlState.value = OpmlTransferState.Importing(current, total, title)
+                }
+            }.onSuccess { summary ->
+                _events.tryEmit(UiMessageEvent.Info(summary.toUserMessage()))
+            }.onFailure { err ->
+                _events.tryEmit(
+                    UiMessageEvent.Info(err.localizedMessage ?: "Couldn't import that OPML file."),
+                )
+            }
+            _opmlState.value = OpmlTransferState.Idle
+        }
+    }
+
+    fun exportOpmlToUri(uri: Uri) {
+        if (_opmlState.value !is OpmlTransferState.Idle) return
+        viewModelScope.launch {
+            _opmlState.value = OpmlTransferState.Exporting
+            runCatching {
+                val xml = repository.exportOpml()
+                withContext(Dispatchers.IO) {
+                    app.contentResolver.openOutputStream(uri)?.use { stream ->
+                        stream.write(xml.toByteArray(Charsets.UTF_8))
+                        stream.flush()
+                    } ?: throw IllegalStateException("Could not write to the selected location.")
+                }
+            }.onSuccess {
+                _events.tryEmit(UiMessageEvent.Info("Exported subscriptions to OPML"))
+            }.onFailure { err ->
+                _events.tryEmit(
+                    UiMessageEvent.Info(err.localizedMessage ?: "Couldn't export OPML file."),
+                )
+            }
+            _opmlState.value = OpmlTransferState.Idle
+        }
     }
 
     override fun onCleared() {

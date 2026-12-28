@@ -22,6 +22,8 @@ import com.example.data.local.PodcastWithMeta
 import com.example.data.local.PreferencesRepository
 import com.example.data.remote.ItunesApiService
 import com.example.data.remote.ItunesPodcastDto
+import com.example.data.remote.OpmlCodec
+import com.example.data.remote.OpmlImportSummary
 import com.example.data.remote.RssFeedParser
 import com.example.playback.MediaIds
 import com.example.workers.EpisodeDownloadWorker
@@ -501,6 +503,94 @@ class PodcastRepository(
             }
         }
         notifyLibraryChange(*targets.toTypedArray())
+    }
+
+    // ---------- OPML Import / Export ----------
+
+    suspend fun exportOpml(): String = withContext(Dispatchers.IO) {
+        val folders = dao.getAllFoldersOnce()
+        val podcasts = dao.getAllPodcastsOnce()
+        val refs = dao.getAllFolderPodcastRefsOnce()
+        OpmlCodec.serialize(folders, podcasts, refs)
+    }
+
+    suspend fun importOpml(
+        xmlContent: String,
+        onProgress: (current: Int, total: Int, title: String) -> Unit = { _, _, _ -> },
+    ): OpmlImportSummary = withContext(Dispatchers.IO) {
+        val document = OpmlCodec.parse(xmlContent)
+        if (document.feeds.isEmpty() && document.folderNames.isEmpty()) {
+            return@withContext OpmlImportSummary(0, 0, 0, 0)
+        }
+
+        val existingFolders = dao.getAllFoldersOnce().toMutableList()
+        val folderIdByLowerName = existingFolders
+            .associate { it.name.trim().lowercase() to it.id }
+            .toMutableMap()
+        var foldersCreated = 0
+
+        for (folderName in document.folderNames) {
+            val key = folderName.trim().lowercase()
+            if (key.isNotEmpty() && key !in folderIdByLowerName) {
+                val nextSort = dao.getMaxFolderSortOrder() + 1
+                val newId = dao.insertFolder(
+                    FolderEntity(
+                        name = folderName.trim(),
+                        iconKey = OpmlCodec.inferFolderIconKey(folderName),
+                        sortOrder = nextSort,
+                        autoDownloadEnabled = false,
+                    ),
+                )
+                folderIdByLowerName[key] = newId
+                foldersCreated++
+            }
+        }
+
+        var imported = 0
+        var alreadySubscribed = 0
+        var failed = 0
+        val affectedFolderIds = mutableSetOf<Long>()
+        val total = document.feeds.size
+
+        document.feeds.forEachIndexed { index, entry ->
+            onProgress(index + 1, total, entry.title)
+            val alreadyExists = dao.getPodcastByFeedUrl(entry.feedUrl) != null
+            val result = runCatching {
+                subscribeByFeedUrl(entry.feedUrl)
+            }
+            result.onSuccess { podcast ->
+                if (alreadyExists) {
+                    alreadySubscribed++
+                } else {
+                    imported++
+                }
+                for (folderName in entry.folderNames) {
+                    val folderId = folderIdByLowerName[folderName.trim().lowercase()]
+                    if (folderId != null) {
+                        dao.insertFolderPodcastRef(
+                            FolderPodcastCrossRef(folderId = folderId, podcastId = podcast.id),
+                        )
+                        affectedFolderIds.add(folderId)
+                    }
+                }
+            }.onFailure {
+                failed++
+            }
+        }
+
+        val targets = buildList {
+            add(MediaIds.ROOT)
+            add(MediaIds.SHOWS)
+            affectedFolderIds.forEach { add(MediaIds.folder(it)) }
+        }
+        notifyLibraryChange(*targets.toTypedArray())
+
+        OpmlImportSummary(
+            importedCount = imported,
+            alreadySubscribedCount = alreadySubscribed,
+            foldersCreatedCount = foldersCreated,
+            failedCount = failed,
+        )
     }
 
     fun getEpisodesDirectory(): File {

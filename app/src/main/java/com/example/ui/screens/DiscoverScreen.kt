@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AssistChip
@@ -34,6 +35,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -66,6 +68,7 @@ fun DiscoverScreen(
     onSearch: (String) -> Unit,
     onSubscribeClick: (feedUrl: String, artworkUrl: String) -> Unit,
     onAddRssUrlClick: () -> Unit,
+    onImportOpmlClick: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -188,11 +191,28 @@ fun DiscoverScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Button(
-                                onClick = onAddRssUrlClick,
-                                modifier = Modifier.testTag("discover_card_rss_button"),
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(stringResource(R.string.action_add_rss))
+                                Button(
+                                    onClick = onAddRssUrlClick,
+                                    modifier = Modifier.testTag("discover_card_rss_button"),
+                                ) {
+                                    Text(stringResource(R.string.action_add_rss))
+                                }
+                                OutlinedButton(
+                                    onClick = onImportOpmlClick,
+                                    modifier = Modifier.testTag("discover_import_opml_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.FileUpload,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Import OPML")
+                                }
                             }
                         }
                     }

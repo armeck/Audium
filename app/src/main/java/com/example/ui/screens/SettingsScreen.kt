@@ -18,14 +18,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -40,18 +45,22 @@ import com.example.R
 import com.example.data.local.AudiumPreferences
 import com.example.data.local.FolderSummary
 import com.example.ui.components.folderIconForKey
+import com.example.ui.viewmodel.OpmlTransferState
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     preferences: AudiumPreferences,
     folderSummaries: List<FolderSummary>,
+    opmlState: OpmlTransferState,
     bottomPaddingDp: Int,
     onBackClick: () -> Unit,
     onWifiAutoDownloadChange: (Boolean) -> Unit,
     onAutoDeletePlayedChange: (Boolean) -> Unit,
     onDefaultSpeedChange: (Float) -> Unit,
     onKeepScreenAwakeChange: (Boolean) -> Unit,
+    onImportOpmlClick: () -> Unit,
+    onExportOpmlClick: () -> Unit,
 ) {
     val speedOptions = listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
 
@@ -170,6 +179,108 @@ fun SettingsScreen(
                             onCheckedChange = onKeepScreenAwakeChange,
                             testTag = "setting_keep_awake_switch",
                         )
+                    }
+                }
+            }
+
+            item {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Subscriptions & backup (OPML)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+
+            item {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = "Import or export your podcast list as an OPML file. Custom folders and show groupings are preserved in both directions.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+
+                        when (opmlState) {
+                            is OpmlTransferState.Importing -> {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (opmlState.total > 0) {
+                                        LinearProgressIndicator(
+                                            progress = { (opmlState.current.toFloat() / opmlState.total.toFloat()).coerceIn(0f, 1f) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        Text(
+                                            text = "Importing ${opmlState.current} of ${opmlState.total}: ${opmlState.currentTitle}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    } else {
+                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                        Text(
+                                            text = opmlState.currentTitle,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
+                            }
+                            is OpmlTransferState.Exporting -> {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                    Text(
+                                        text = "Exporting subscriptions...",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                            is OpmlTransferState.Idle -> Unit
+                        }
+
+                        val isBusy = opmlState !is OpmlTransferState.Idle
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            FilledTonalButton(
+                                onClick = onImportOpmlClick,
+                                enabled = !isBusy,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_import_opml_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.FileUpload,
+                                    contentDescription = null,
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Import")
+                            }
+                            Button(
+                                onClick = onExportOpmlClick,
+                                enabled = !isBusy,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_export_opml_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.FileDownload,
+                                    contentDescription = null,
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Export")
+                            }
+                        }
                     }
                 }
             }
