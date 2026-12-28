@@ -1,0 +1,555 @@
+package com.example.playback
+
+import android.app.PendingIntent
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.CommandButton
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaConstants
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
+import com.example.AudiumApplication
+import com.example.MainActivity
+import com.example.R
+import com.example.data.local.EpisodeWithPodcast
+import com.example.data.repository.PodcastRepository
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.guava.future
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@OptIn(UnstableApi::class)
+class PodcastMediaLibraryService : MediaLibraryService() {
+
+    private lateinit var repository: PodcastRepository
+    private lateinit var player: ExoPlayer
+    private var mediaLibrarySession: MediaLibrarySession? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var positionPersistJob: Job? = null
+    private var lastAutoCompletedEpisodeId: Long = -1L
+
+    private val markListenedCommand = SessionCommand(PlaybackCommands.ACTION_MARK_LISTENED_REMOVE, Bundle.EMPTY)
+
+    private val markListenedButton: CommandButton by lazy {
+        CommandButton.Builder(CommandButton.ICON_CHECK_CIRCLE_FILLED)
+            .setDisplayName(getString(R.string.action_mark_listened_remove))
+            .setSessionCommand(markListenedCommand)
+            .setCustomIconResId(R.drawable.ic_auto_mark_listened)
+            .build()
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        val app = applicationContext as AudiumApplication
+        repository = app.repository
+
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+            .build()
+
+        player = ExoPlayer.Builder(this)
+            .setAudioAttributes(audioAttributes, true)
+            .setHandleAudioBecomingNoisy(true)
+            .setSeekBackIncrementMs(15_000L)
+            .setSeekForwardIncrementMs(30_000L)
+            .build()
+
+        player.addListener(playerListener)
+
+        serviceScope.launch {
+            val prefs = repository.preferencesRepository.getPreferencesOnce()
+            player.setPlaybackSpeed(prefs.defaultPlaybackSpeed)
+        }
+
+        val sessionActivityIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val sessionActivityPendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            sessionActivityIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+        mediaLibrarySession = MediaLibrarySession.Builder(this, player, libraryCallback)
+            .setSessionActivity(sessionActivityPendingIntent)
+            .setCustomLayout(ImmutableList.of(markListenedButton))
+            .setCommandButtonsForMediaItems(ImmutableList.of(markListenedButton))
+            .build()
+
+        serviceScope.launch {
+            repository.libraryChanges.collect { parentId ->
+                mediaLibrarySession?.notifyChildrenChanged(parentId, Int.MAX_VALUE, null)
+            }
+        }
+
+        startPositionPersistenceLoop()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
+        return mediaLibrarySession
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val currentPlayer = mediaLibrarySession?.player
+        if (currentPlayer == null || !currentPlayer.playWhenReady || currentPlayer.mediaItemCount == 0) {
+            stopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        persistCurrentPositionNow()
+        positionPersistJob?.cancel()
+        mediaLibrarySession?.run {
+            player.removeListener(playerListener)
+            player.release()
+            release()
+        }
+        mediaLibrarySession = null
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    private val playerListener = object : Player.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            when (playbackState) {
+                Player.STATE_ENDED -> {
+                    val finishedItem = player.currentMediaItem ?: return
+                    val episodeId = MediaIds.parseEpisodeId(finishedItem.mediaId) ?: return
+                    val folderId = MediaIds.parseEpisodeFolderId(finishedItem.mediaId)
+                    if (episodeId != lastAutoCompletedEpisodeId) {
+                        lastAutoCompletedEpisodeId = episodeId
+                        serviceScope.launch {
+                            repository.markEpisodeListenedAndRemove(episodeId, folderId)
+                        }
+                    }
+                }
+                Player.STATE_READY -> {
+                    val currentEpId = player.currentMediaItem?.mediaId?.let(MediaIds::parseEpisodeId)
+                    if (currentEpId != null && currentEpId != lastAutoCompletedEpisodeId) {
+                        lastAutoCompletedEpisodeId = -1L
+                    }
+                }
+                else -> Unit
+            }
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!isPlaying) persistCurrentPositionNow()
+        }
+    }
+
+    private val libraryCallback = object : MediaLibrarySession.Callback {
+
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
+                .buildUpon()
+                .add(markListenedCommand)
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(sessionCommands)
+                .setAvailablePlayerCommands(MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
+                .build()
+        }
+
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<MediaItem>> = serviceScope.future {
+            val root = MediaItem.Builder()
+                .setMediaId(MediaIds.ROOT)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(getString(R.string.auto_root_title))
+                        .setIsBrowsable(true)
+                        .setIsPlayable(false)
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                        .build(),
+                )
+                .build()
+            LibraryResult.ofItem(root, params)
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = serviceScope.future {
+            val items = when {
+                parentId == MediaIds.ROOT -> buildRootItems()
+                parentId == MediaIds.DOWNLOADS -> {
+                    repository.getDownloadedUnlistenedEpisodesOnce()
+                        .map { it.toMediaItem(folderId = null) }
+                }
+                parentId == MediaIds.SHOWS -> {
+                    repository.getAllPodcastsOnce().map { podcast ->
+                        val eps = repository.getPodcastEpisodesOnce(podcast.id)
+                        val unlistened = eps.count { !it.isListened }
+                        MediaItem.Builder()
+                            .setMediaId(MediaIds.show(podcast.id))
+                            .setMediaMetadata(
+                                MediaMetadata.Builder()
+                                    .setTitle(podcast.title)
+                                    .setSubtitle("$unlistened unlistened · ${podcast.author}")
+                                    .setArtist(podcast.author)
+                                    .setArtworkUri(podcast.artworkUrl.takeIf { it.isNotBlank() }?.let(Uri::parse))
+                                    .setIsBrowsable(true)
+                                    .setIsPlayable(false)
+                                    .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS)
+                                    .build(),
+                            )
+                            .build()
+                    }
+                }
+                MediaIds.parseFolderId(parentId) != null -> {
+                    val folderId = MediaIds.parseFolderId(parentId)!!
+                    // Strictly newest-to-oldest unlistened, non-removed episodes in this folder
+                    repository.getFolderEpisodesOnce(folderId)
+                        .map { it.toMediaItem(folderId = folderId) }
+                }
+                MediaIds.parseShowId(parentId) != null -> {
+                    val showId = MediaIds.parseShowId(parentId)!!
+                    repository.getPodcastEpisodesOnce(showId)
+                        .filter { !it.isListened }
+                        .map { it.toMediaItem(folderId = null) }
+                }
+                else -> emptyList()
+            }
+            LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String,
+        ): ListenableFuture<LibraryResult<MediaItem>> = serviceScope.future {
+            val episodeId = MediaIds.parseEpisodeId(mediaId)
+            val folderId = MediaIds.parseEpisodeFolderId(mediaId)
+            if (episodeId != null) {
+                val ep = repository.getEpisodeWithPodcastOnce(episodeId)
+                if (ep != null) {
+                    return@future LibraryResult.ofItem(ep.toMediaItem(folderId), null)
+                }
+            }
+            LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+        }
+
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+        ): ListenableFuture<MutableList<MediaItem>> = serviceScope.future {
+            val resolved = mediaItems.mapNotNull { requested ->
+                val epId = MediaIds.parseEpisodeId(requested.mediaId) ?: return@mapNotNull requested
+                val folderId = MediaIds.parseEpisodeFolderId(requested.mediaId)
+                repository.getEpisodeWithPodcastOnce(epId)?.toMediaItem(folderId, includeUri = true)
+            }
+            resolved.toMutableList()
+        }
+
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = serviceScope.future {
+            // When Android Auto taps an episode inside a folder, queue the rest of that folder newest-to-oldest
+            if (mediaItems.size == 1) {
+                val single = mediaItems.first()
+                val episodeId = MediaIds.parseEpisodeId(single.mediaId)
+                val folderId = MediaIds.parseEpisodeFolderId(single.mediaId)
+                if (episodeId != null && folderId != null) {
+                    val folderQueue = repository.getFolderEpisodesOnce(folderId)
+                    val targetIdx = folderQueue.indexOfFirst { it.id == episodeId }
+                    if (targetIdx >= 0) {
+                        val resumePos = folderQueue[targetIdx].playbackPositionMs.takeIf { it > 0L }
+                            ?: if (startPositionMs == C.TIME_UNSET) 0L else startPositionMs
+                        val playableList = folderQueue.map { it.toMediaItem(folderId, includeUri = true) }
+                        return@future MediaSession.MediaItemsWithStartPosition(
+                            playableList,
+                            targetIdx,
+                            resumePos,
+                        )
+                    }
+                }
+                if (episodeId != null) {
+                    val ep = repository.getEpisodeWithPodcastOnce(episodeId)
+                    if (ep != null) {
+                        val resumePos = ep.playbackPositionMs.takeIf { it > 0L }
+                            ?: if (startPositionMs == C.TIME_UNSET) 0L else startPositionMs
+                        return@future MediaSession.MediaItemsWithStartPosition(
+                            listOf(ep.toMediaItem(folderId, includeUri = true)),
+                            0,
+                            resumePos,
+                        )
+                    }
+                }
+            }
+
+            val resolved = mediaItems.mapNotNull { item ->
+                val epId = MediaIds.parseEpisodeId(item.mediaId) ?: return@mapNotNull item
+                val folderId = MediaIds.parseEpisodeFolderId(item.mediaId)
+                repository.getEpisodeWithPodcastOnce(epId)?.toMediaItem(folderId, includeUri = true)
+            }
+            MediaSession.MediaItemsWithStartPosition(
+                resolved,
+                startIndex.coerceIn(0, (resolved.size - 1).coerceAtLeast(0)),
+                if (startPositionMs == C.TIME_UNSET) 0L else startPositionMs,
+            )
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> = serviceScope.future {
+            if (customCommand.customAction == PlaybackCommands.ACTION_MARK_LISTENED_REMOVE) {
+                val explicitMediaId = args.getString(MediaConstants.EXTRA_KEY_MEDIA_ID)
+                val targetEpisodeId = when {
+                    args.containsKey(PlaybackCommands.EXTRA_EPISODE_ID) ->
+                        args.getLong(PlaybackCommands.EXTRA_EPISODE_ID).takeIf { it > 0L }
+                    explicitMediaId != null -> MediaIds.parseEpisodeId(explicitMediaId)
+                    else -> player.currentMediaItem?.mediaId?.let(MediaIds::parseEpisodeId)
+                }
+                val targetFolderId = when {
+                    args.containsKey(PlaybackCommands.EXTRA_FOLDER_ID) ->
+                        args.getLong(PlaybackCommands.EXTRA_FOLDER_ID).takeIf { it > 0L }
+                    explicitMediaId != null -> MediaIds.parseEpisodeFolderId(explicitMediaId)
+                    else -> player.currentMediaItem?.mediaId?.let(MediaIds::parseEpisodeFolderId)
+                }
+
+                if (targetEpisodeId != null) {
+                    handleMarkListenedAndAdvance(targetEpisodeId, targetFolderId)
+                    SessionResult(SessionResult.RESULT_SUCCESS)
+                } else {
+                    SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE)
+                }
+            } else {
+                SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED)
+            }
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<Void>> = serviceScope.future {
+            val count = repository.searchLocalEpisodes(query).size
+            session.notifySearchResultChanged(browser, query, count, params)
+            LibraryResult.ofVoid(params)
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = serviceScope.future {
+            val matches = repository.searchLocalEpisodes(query)
+                .map { it.toMediaItem(folderId = null) }
+            LibraryResult.ofItemList(ImmutableList.copyOf(matches), params)
+        }
+    }
+
+    private suspend fun handleMarkListenedAndAdvance(episodeId: Long, folderId: Long?) {
+        val currentIdx = player.currentMediaItemIndex
+        val currentItem = player.currentMediaItem
+        val currentEpId = currentItem?.mediaId?.let(MediaIds::parseEpisodeId)
+        val wasPlayingCurrent = currentEpId == episodeId
+
+        repository.markEpisodeListenedAndRemove(episodeId, folderId)
+
+        if (wasPlayingCurrent) {
+            val hasNext = player.hasNextMediaItem()
+            val shouldKeepPlaying = player.playWhenReady
+            if (currentIdx >= 0 && currentIdx < player.mediaItemCount) {
+                player.removeMediaItem(currentIdx)
+            }
+            if (hasNext && player.mediaItemCount > 0) {
+                player.prepare()
+                if (shouldKeepPlaying) player.play()
+            } else {
+                player.pause()
+                player.stop()
+            }
+        }
+    }
+
+    private suspend fun buildRootItems(): List<MediaItem> {
+        val result = mutableListOf<MediaItem>()
+        val folders = repository.getAllFoldersOnce()
+        val folderIconUri = Uri.parse("android.resource://$packageName/${R.drawable.ic_auto_folder}")
+
+        for (folder in folders) {
+            val episodes = repository.getFolderEpisodesOnce(folder.id)
+            val count = episodes.size
+            val subtitle = when (count) {
+                0 -> "All caught up"
+                1 -> "1 unlistened episode"
+                else -> "$count unlistened episodes"
+            }
+            val artworkUri = episodes.firstOrNull { it.resolvedArtworkUrl.isNotBlank() }
+                ?.resolvedArtworkUrl
+                ?.let(Uri::parse)
+                ?: folderIconUri
+
+            result.add(
+                MediaItem.Builder()
+                    .setMediaId(MediaIds.folder(folder.id))
+                    .setMediaMetadata(
+                        MediaMetadata.Builder()
+                            .setTitle(folder.name)
+                            .setSubtitle(subtitle)
+                            .setArtworkUri(artworkUri)
+                            .setIsBrowsable(true)
+                            .setIsPlayable(false)
+                            .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                            .build(),
+                    )
+                    .build(),
+            )
+        }
+
+        val downloadedCount = repository.getDownloadedUnlistenedEpisodesOnce().size
+        result.add(
+            MediaItem.Builder()
+                .setMediaId(MediaIds.DOWNLOADS)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(getString(R.string.auto_downloads_title))
+                        .setSubtitle("$downloadedCount offline episodes")
+                        .setIsBrowsable(true)
+                        .setIsPlayable(false)
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                        .build(),
+                )
+                .build(),
+        )
+
+        result.add(
+            MediaItem.Builder()
+                .setMediaId(MediaIds.SHOWS)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(getString(R.string.auto_all_shows_title))
+                        .setSubtitle(getString(R.string.auto_all_shows_subtitle))
+                        .setIsBrowsable(true)
+                        .setIsPlayable(false)
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS)
+                        .build(),
+                )
+                .build(),
+        )
+
+        return result
+    }
+
+    private fun EpisodeWithPodcast.toMediaItem(
+        folderId: Long?,
+        includeUri: Boolean = false,
+    ): MediaItem {
+        val dateText = formatShortDate(publishedAtMs)
+        val offlineTag = if (isDownloaded) " · Offline" else ""
+        val subtitle = listOf(podcastTitle, dateText).filter { it.isNotBlank() }.joinToString(" · ") + offlineTag
+
+        val extras = Bundle().apply {
+            if (isDownloaded) {
+                putString("android.media.browse.CONTENT_STYLE_GROUP_TITLE_HINT", "Offline")
+            }
+            putInt(
+                "android.media.browse.CONTENT_STYLE_PLAYABLE_HINT",
+                1, // CONTENT_STYLE_LIST_ITEM_HINT_VALUE
+            )
+        }
+
+        val builder = MediaItem.Builder()
+            .setMediaId(MediaIds.episode(id, folderId))
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setArtist(podcastTitle)
+                    .setAlbumTitle(podcastTitle)
+                    .setSubtitle(subtitle)
+                    .setDescription(description.take(220))
+                    .setArtworkUri(resolvedArtworkUrl.takeIf { it.isNotBlank() }?.let(Uri::parse))
+                    .setIsBrowsable(false)
+                    .setIsPlayable(true)
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
+                    .setSupportedCommands(ImmutableList.of(PlaybackCommands.ACTION_MARK_LISTENED_REMOVE))
+                    .setExtras(extras)
+                    .build(),
+            )
+
+        if (includeUri) {
+            val resolvedUri = if (isDownloaded && !localFilePath.isNullOrBlank() && File(localFilePath).exists()) {
+                Uri.fromFile(File(localFilePath))
+            } else {
+                Uri.parse(audioUrl)
+            }
+            builder.setUri(resolvedUri)
+        }
+        return builder.build()
+    }
+
+    private fun startPositionPersistenceLoop() {
+        positionPersistJob?.cancel()
+        positionPersistJob = serviceScope.launch {
+            while (isActive) {
+                delay(4_000L)
+                if (player.isPlaying) {
+                    persistCurrentPositionNow()
+                }
+            }
+        }
+    }
+
+    private fun persistCurrentPositionNow() {
+        val item = player.currentMediaItem ?: return
+        val episodeId = MediaIds.parseEpisodeId(item.mediaId) ?: return
+        val pos = player.currentPosition.coerceAtLeast(0L)
+        serviceScope.launch {
+            repository.savePlaybackPosition(episodeId, pos)
+        }
+    }
+
+    private fun formatShortDate(epochMs: Long): String {
+        if (epochMs <= 0L) return ""
+        return SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(epochMs))
+    }
+}
