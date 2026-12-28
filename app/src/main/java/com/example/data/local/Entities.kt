@@ -32,6 +32,7 @@ data class FolderEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val iconKey: String = "folder",
+    val colorKey: String = "default",
     val sortOrder: Int = 0,
     val autoDownloadEnabled: Boolean = false,
     val createdAtMs: Long = System.currentTimeMillis(),

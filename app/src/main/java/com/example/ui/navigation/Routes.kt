@@ -1,6 +1,7 @@
 package com.example.ui.navigation
 
 object Routes {
+    const val HOME = "home"
     const val FOLDERS = "folders"
     const val FOLDER_DETAIL = "folder/{folderId}"
     const val DISCOVER = "discover"

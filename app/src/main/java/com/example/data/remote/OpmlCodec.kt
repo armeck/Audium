@@ -119,15 +119,30 @@ object OpmlCodec {
             throw IllegalArgumentException("This file does not appear to be valid OPML XML.")
         }
 
+        val genericWrappers = setOf(
+            "feeds",
+            "feed",
+            "subscriptions",
+            "podcasts",
+            "podcast",
+            "all",
+            "all podcasts",
+            "opml",
+            "root",
+        )
+        val shouldUnwrapSingleRoot = folderOrder.size == 1 &&
+            folderOrder.first().trim().lowercase(Locale.ROOT) in genericWrappers
+
+        val finalFolders = if (shouldUnwrapSingleRoot) emptyList() else folderOrder.toList()
         val feeds = feedsByUrl.map { (url, pair) ->
             OpmlFeedEntry(
                 title = pair.first,
                 feedUrl = url,
-                folderNames = pair.second.toSet(),
+                folderNames = if (shouldUnwrapSingleRoot) emptySet() else pair.second.toSet(),
             )
         }
         return OpmlDocument(
-            folderNames = folderOrder.toList(),
+            folderNames = finalFolders,
             feeds = feeds,
         )
     }
@@ -204,6 +219,24 @@ object OpmlCodec {
             "book" in lower || "read" in lower || "lit" in lower -> "books"
             "health" in lower || "well" in lower || "fit" in lower -> "health"
             else -> "folder"
+        }
+    }
+
+    fun inferFolderColorKey(folderName: String): String {
+        val lower = folderName.lowercase(Locale.ROOT)
+        return when {
+            "news" in lower || "daily" in lower || "brief" in lower -> "red"
+            "hist" in lower -> "orange"
+            "sport" in lower || "nba" in lower || "nfl" in lower || "soccer" in lower -> "green"
+            "tech" in lower || "code" in lower || "dev" in lower || "ai" in lower -> "blue"
+            "sci" in lower -> "teal"
+            "comed" in lower || "humor" in lower || "fun" in lower -> "yellow"
+            "music" in lower -> "purple"
+            "biz" in lower || "business" in lower || "econ" in lower || "finan" in lower -> "indigo"
+            "drive" in lower || "car" in lower || "travel" in lower || "commut" in lower -> "teal"
+            "book" in lower || "read" in lower || "lit" in lower -> "orange"
+            "health" in lower || "well" in lower || "fit" in lower -> "pink"
+            else -> "default"
         }
     }
 

@@ -9,6 +9,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -50,6 +51,8 @@ class PodcastMediaLibraryService : MediaLibraryService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var positionPersistJob: Job? = null
     private var lastAutoCompletedEpisodeId: Long = -1L
+    private var lastPersistedEpisodeId: Long = -1L
+    private var lastPersistedPositionMs: Long = -1L
 
     private val markListenedCommand = SessionCommand(PlaybackCommands.ACTION_MARK_LISTENED_REMOVE, Bundle.EMPTY)
 
@@ -57,7 +60,6 @@ class PodcastMediaLibraryService : MediaLibraryService() {
         CommandButton.Builder(CommandButton.ICON_CHECK_CIRCLE_FILLED)
             .setDisplayName(getString(R.string.action_mark_listened_remove))
             .setSessionCommand(markListenedCommand)
-            .setCustomIconResId(R.drawable.ic_auto_mark_listened)
             .build()
     }
 
@@ -81,8 +83,12 @@ class PodcastMediaLibraryService : MediaLibraryService() {
         player.addListener(playerListener)
 
         serviceScope.launch {
-            val prefs = repository.preferencesRepository.getPreferencesOnce()
-            player.setPlaybackSpeed(prefs.defaultPlaybackSpeed)
+            runCatching {
+                val prefs = repository.preferencesRepository.getPreferencesOnce()
+                if (mediaLibrarySession != null) {
+                    player.setPlaybackSpeed(prefs.defaultPlaybackSpeed)
+                }
+            }
         }
 
         val sessionActivityIntent = Intent(this, MainActivity::class.java).apply {
@@ -159,7 +165,18 @@ class PodcastMediaLibraryService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (!isPlaying) persistCurrentPositionNow()
+            if (!isPlaying) persistCurrentPositionNow(force = true)
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            // Keep service alive and avoid crashing on broken/unreachable RSS audio URLs
+            android.util.Log.w("AudiumPlayback", "Playback error: ${error.errorCodeName} - ${error.message}")
+            if (player.hasNextMediaItem()) {
+                player.seekToNextMediaItem()
+                player.prepare()
+            } else {
+                player.pause()
+            }
         }
     }
 
@@ -285,7 +302,7 @@ class PodcastMediaLibraryService : MediaLibraryService() {
             startIndex: Int,
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = serviceScope.future {
-            // When Android Auto taps an episode inside a folder, queue the rest of that folder newest-to-oldest
+            // When Android Auto taps an episode inside a folder, queue up to 20 newest episodes from that point
             if (mediaItems.size == 1) {
                 val single = mediaItems.first()
                 val episodeId = MediaIds.parseEpisodeId(single.mediaId)
@@ -294,23 +311,27 @@ class PodcastMediaLibraryService : MediaLibraryService() {
                     val folderQueue = repository.getFolderEpisodesOnce(folderId)
                     val targetIdx = folderQueue.indexOfFirst { it.id == episodeId }
                     if (targetIdx >= 0) {
-                        val resumePos = folderQueue[targetIdx].playbackPositionMs.takeIf { it > 0L }
+                        val window = folderQueue.drop(targetIdx).take(MAX_IPC_QUEUE_SIZE)
+                        val resumePos = window.first().playbackPositionMs.takeIf { it > 0L }
                             ?: if (startPositionMs == C.TIME_UNSET) 0L else startPositionMs
-                        val playableList = folderQueue.map { it.toMediaItem(folderId, includeUri = true) }
-                        return@future MediaSession.MediaItemsWithStartPosition(
-                            playableList,
-                            targetIdx,
-                            resumePos,
-                        )
+                        val playableList = window.mapNotNull { it.toMediaItemOrNull(folderId, includeUri = true) }
+                        if (playableList.isNotEmpty()) {
+                            return@future MediaSession.MediaItemsWithStartPosition(
+                                playableList,
+                                0,
+                                resumePos,
+                            )
+                        }
                     }
                 }
                 if (episodeId != null) {
                     val ep = repository.getEpisodeWithPodcastOnce(episodeId)
-                    if (ep != null) {
+                    val item = ep?.toMediaItemOrNull(folderId, includeUri = true)
+                    if (ep != null && item != null) {
                         val resumePos = ep.playbackPositionMs.takeIf { it > 0L }
                             ?: if (startPositionMs == C.TIME_UNSET) 0L else startPositionMs
                         return@future MediaSession.MediaItemsWithStartPosition(
-                            listOf(ep.toMediaItem(folderId, includeUri = true)),
+                            listOf(item),
                             0,
                             resumePos,
                         )
@@ -318,14 +339,16 @@ class PodcastMediaLibraryService : MediaLibraryService() {
                 }
             }
 
-            val resolved = mediaItems.mapNotNull { item ->
+            val safeStart = startIndex.coerceIn(0, (mediaItems.size - 1).coerceAtLeast(0))
+            val windowed = mediaItems.drop(safeStart).take(MAX_IPC_QUEUE_SIZE)
+            val resolved = windowed.mapNotNull { item ->
                 val epId = MediaIds.parseEpisodeId(item.mediaId) ?: return@mapNotNull item
                 val folderId = MediaIds.parseEpisodeFolderId(item.mediaId)
-                repository.getEpisodeWithPodcastOnce(epId)?.toMediaItem(folderId, includeUri = true)
+                repository.getEpisodeWithPodcastOnce(epId)?.toMediaItemOrNull(folderId, includeUri = true)
             }
             MediaSession.MediaItemsWithStartPosition(
                 resolved,
-                startIndex.coerceIn(0, (resolved.size - 1).coerceAtLeast(0)),
+                0,
                 if (startPositionMs == C.TIME_UNSET) 0L else startPositionMs,
             )
         }
@@ -395,18 +418,20 @@ class PodcastMediaLibraryService : MediaLibraryService() {
 
         repository.markEpisodeListenedAndRemove(episodeId, folderId)
 
-        if (wasPlayingCurrent) {
-            val hasNext = player.hasNextMediaItem()
-            val shouldKeepPlaying = player.playWhenReady
-            if (currentIdx >= 0 && currentIdx < player.mediaItemCount) {
-                player.removeMediaItem(currentIdx)
-            }
-            if (hasNext && player.mediaItemCount > 0) {
-                player.prepare()
-                if (shouldKeepPlaying) player.play()
-            } else {
-                player.pause()
-                player.stop()
+        if (wasPlayingCurrent && mediaLibrarySession != null) {
+            runCatching {
+                val shouldKeepPlaying = player.playWhenReady
+                val hadNext = player.hasNextMediaItem()
+                if (currentIdx in 0 until player.mediaItemCount) {
+                    player.removeMediaItem(currentIdx)
+                }
+                if (hadNext && player.mediaItemCount > 0) {
+                    player.prepare()
+                    if (shouldKeepPlaying) player.play()
+                } else {
+                    player.pause()
+                    player.stop()
+                }
             }
         }
     }
@@ -527,29 +552,50 @@ class PodcastMediaLibraryService : MediaLibraryService() {
         return builder.build()
     }
 
+    private fun EpisodeWithPodcast.toMediaItemOrNull(
+        folderId: Long?,
+        includeUri: Boolean = false,
+    ): MediaItem? {
+        if (includeUri) {
+            val hasLocal = isDownloaded && !localFilePath.isNullOrBlank() && File(localFilePath).exists()
+            if (!hasLocal && audioUrl.isBlank()) return null
+        }
+        return toMediaItem(folderId, includeUri)
+    }
+
     private fun startPositionPersistenceLoop() {
         positionPersistJob?.cancel()
         positionPersistJob = serviceScope.launch {
             while (isActive) {
-                delay(4_000L)
-                if (player.isPlaying) {
-                    persistCurrentPositionNow()
+                delay(5_000L)
+                if (mediaLibrarySession != null && player.isPlaying) {
+                    persistCurrentPositionNow(force = false)
                 }
             }
         }
     }
 
-    private fun persistCurrentPositionNow() {
-        val item = player.currentMediaItem ?: return
+    private fun persistCurrentPositionNow(force: Boolean = false) {
+        if (mediaLibrarySession == null) return
+        val item = runCatching { player.currentMediaItem }.getOrNull() ?: return
         val episodeId = MediaIds.parseEpisodeId(item.mediaId) ?: return
-        val pos = player.currentPosition.coerceAtLeast(0L)
+        val pos = runCatching { player.currentPosition }.getOrDefault(0L).coerceAtLeast(0L)
+        if (!force && episodeId == lastPersistedEpisodeId && kotlin.math.abs(pos - lastPersistedPositionMs) < 2_000L) {
+            return
+        }
+        lastPersistedEpisodeId = episodeId
+        lastPersistedPositionMs = pos
         serviceScope.launch {
-            repository.savePlaybackPosition(episodeId, pos)
+            runCatching { repository.savePlaybackPosition(episodeId, pos) }
         }
     }
 
     private fun formatShortDate(epochMs: Long): String {
         if (epochMs <= 0L) return ""
         return SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(epochMs))
+    }
+
+    companion object {
+        private const val MAX_IPC_QUEUE_SIZE = 20
     }
 }

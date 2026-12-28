@@ -39,6 +39,12 @@ data class PlaybackUiState(
     val hasNext: Boolean = false,
 )
 
+private data class PendingPlayRequest(
+    val episode: EpisodeWithPodcast,
+    val queue: List<EpisodeWithPodcast>,
+    val folderId: Long?,
+)
+
 class PlaybackController(context: Context) {
 
     private val appContext = context.applicationContext
@@ -47,6 +53,7 @@ class PlaybackController(context: Context) {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
     private var progressJob: Job? = null
+    private var pendingPlayRequest: PendingPlayRequest? = null
 
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
@@ -58,7 +65,9 @@ class PlaybackController(context: Context) {
     }
 
     fun connect() {
+        if (mediaController?.isConnected == true) return
         if (controllerFuture != null) return
+
         val token = SessionToken(
             appContext,
             ComponentName(appContext, PodcastMediaLibraryService::class.java),
@@ -73,6 +82,13 @@ class PlaybackController(context: Context) {
                     controller.addListener(listener)
                     syncFromPlayer(controller)
                     startProgressTicker()
+                    pendingPlayRequest?.let { req ->
+                        pendingPlayRequest = null
+                        dispatchPlay(controller, req.episode, req.queue, req.folderId)
+                    }
+                }.onFailure {
+                    controllerFuture = null
+                    mediaController = null
                 }
             },
             ContextCompat.getMainExecutor(appContext),
@@ -84,93 +100,116 @@ class PlaybackController(context: Context) {
         queue: List<EpisodeWithPodcast>,
         folderId: Long?,
     ) {
-        val controller = mediaController ?: run {
+        val controller = mediaController?.takeIf { it.isConnected }
+        if (controller == null) {
+            pendingPlayRequest = PendingPlayRequest(episode, queue, folderId)
+            controllerFuture = null
             connect()
             return
         }
+        dispatchPlay(controller, episode, queue, folderId)
+    }
+
+    private fun dispatchPlay(
+        controller: MediaController,
+        episode: EpisodeWithPodcast,
+        queue: List<EpisodeWithPodcast>,
+        folderId: Long?,
+    ) {
+        // Keep IPC payload compact (max 20 items starting from tapped episode) to avoid TransactionTooLargeException
         val items = if (queue.isNotEmpty()) queue else listOf(episode)
         val startIndex = items.indexOfFirst { it.id == episode.id }.coerceAtLeast(0)
-        val mediaItems = items.map { ep ->
+        val windowed = items.drop(startIndex).take(MAX_QUEUE_IPC_SIZE)
+
+        val mediaItems = windowed.map { ep ->
             MediaItem.Builder()
                 .setMediaId(MediaIds.episode(ep.id, folderId))
                 .setMediaMetadata(
                     MediaMetadata.Builder()
-                        .setTitle(ep.title)
-                        .setArtist(ep.podcastTitle)
-                        .setAlbumTitle(ep.podcastTitle)
-                        .setArtworkUri(ep.resolvedArtworkUrl.takeIf { it.isNotBlank() }?.let(Uri::parse))
+                        .setTitle(ep.title.take(180))
+                        .setArtist(ep.podcastTitle.take(120))
+                        .setAlbumTitle(ep.podcastTitle.take(120))
+                        .setArtworkUri(ep.resolvedArtworkUrl.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() })
                         .setIsPlayable(true)
                         .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
                         .build(),
                 )
                 .build()
         }
-        controller.setMediaItems(mediaItems, startIndex, episode.playbackPositionMs.coerceAtLeast(0L))
-        controller.prepare()
-        controller.play()
-    }
-
-    fun togglePlayPause() {
-        val controller = mediaController ?: return
-        if (controller.isPlaying) {
-            controller.pause()
-        } else {
+        runCatching {
+            controller.setMediaItems(mediaItems, 0, episode.playbackPositionMs.coerceAtLeast(0L))
+            controller.prepare()
             controller.play()
         }
     }
 
+    fun togglePlayPause() {
+        val controller = mediaController?.takeIf { it.isConnected } ?: return
+        runCatching {
+            if (controller.isPlaying) controller.pause() else controller.play()
+        }
+    }
+
     fun seekBack15() {
-        val controller = mediaController ?: return
-        controller.seekBack()
-        syncFromPlayer(controller)
+        val controller = mediaController?.takeIf { it.isConnected } ?: return
+        runCatching {
+            controller.seekBack()
+            syncFromPlayer(controller)
+        }
     }
 
     fun seekForward30() {
-        val controller = mediaController ?: return
-        controller.seekForward()
-        syncFromPlayer(controller)
+        val controller = mediaController?.takeIf { it.isConnected } ?: return
+        runCatching {
+            controller.seekForward()
+            syncFromPlayer(controller)
+        }
     }
 
     fun seekTo(positionMs: Long) {
-        val controller = mediaController ?: return
-        controller.seekTo(positionMs.coerceAtLeast(0L))
-        syncFromPlayer(controller)
+        val controller = mediaController?.takeIf { it.isConnected } ?: return
+        runCatching {
+            controller.seekTo(positionMs.coerceAtLeast(0L))
+            syncFromPlayer(controller)
+        }
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        val controller = mediaController ?: return
-        controller.setPlaybackSpeed(speed)
-        _state.update { it.copy(playbackSpeed = speed) }
+        val controller = mediaController?.takeIf { it.isConnected } ?: return
+        runCatching {
+            controller.setPlaybackSpeed(speed)
+            _state.update { it.copy(playbackSpeed = speed) }
+        }
     }
 
     fun markListenedAndRemove(episodeId: Long, folderId: Long?) {
-        val controller = mediaController ?: return
+        val controller = mediaController?.takeIf { it.isConnected } ?: return
         val args = Bundle().apply {
             putLong(PlaybackCommands.EXTRA_EPISODE_ID, episodeId)
             if (folderId != null && folderId > 0L) {
                 putLong(PlaybackCommands.EXTRA_FOLDER_ID, folderId)
             }
         }
-        controller.sendCustomCommand(
-            SessionCommand(PlaybackCommands.ACTION_MARK_LISTENED_REMOVE, Bundle.EMPTY),
-            args,
-        )
+        runCatching {
+            controller.sendCustomCommand(
+                SessionCommand(PlaybackCommands.ACTION_MARK_LISTENED_REMOVE, Bundle.EMPTY),
+                args,
+            )
+        }
     }
 
-    fun release() {
+    fun disconnectSafely() {
         progressJob?.cancel()
-        mediaController?.removeListener(listener)
-        controllerFuture?.let { MediaController.releaseFuture(it) }
-        controllerFuture = null
-        mediaController = null
+        progressJob = null
     }
 
     private fun startProgressTicker() {
         progressJob?.cancel()
         progressJob = scope.launch {
             while (isActive) {
-                mediaController?.let { controller ->
-                    if (controller.isPlaying) {
+                val controller = mediaController
+                if (controller != null && controller.isConnected && controller.isPlaying) {
+                    runCatching {
                         _state.update {
                             it.copy(
                                 positionMs = controller.currentPosition.coerceAtLeast(0L),
@@ -185,24 +224,30 @@ class PlaybackController(context: Context) {
     }
 
     private fun syncFromPlayer(player: Player) {
-        val item = player.currentMediaItem
-        val metadata = item?.mediaMetadata
-        val episodeId = item?.mediaId?.let(MediaIds::parseEpisodeId)
-        val folderId = item?.mediaId?.let(MediaIds::parseEpisodeFolderId)
-        _state.update {
-            it.copy(
-                activeEpisodeId = episodeId,
-                activeFolderId = folderId,
-                title = metadata?.title?.toString().orEmpty(),
-                podcastTitle = metadata?.artist?.toString().orEmpty(),
-                artworkUrl = metadata?.artworkUri?.toString().orEmpty(),
-                isPlaying = player.isPlaying,
-                isBuffering = player.playbackState == Player.STATE_BUFFERING,
-                positionMs = player.currentPosition.coerceAtLeast(0L),
-                durationMs = player.duration.takeIf { d -> d > 0L } ?: 0L,
-                playbackSpeed = player.playbackParameters.speed,
-                hasNext = player.hasNextMediaItem(),
-            )
+        runCatching {
+            val item = player.currentMediaItem
+            val metadata = item?.mediaMetadata
+            val episodeId = item?.mediaId?.let(MediaIds::parseEpisodeId)
+            val folderId = item?.mediaId?.let(MediaIds::parseEpisodeFolderId)
+            _state.update {
+                it.copy(
+                    activeEpisodeId = episodeId,
+                    activeFolderId = folderId,
+                    title = metadata?.title?.toString().orEmpty(),
+                    podcastTitle = metadata?.artist?.toString().orEmpty(),
+                    artworkUrl = metadata?.artworkUri?.toString().orEmpty(),
+                    isPlaying = player.isPlaying,
+                    isBuffering = player.playbackState == Player.STATE_BUFFERING,
+                    positionMs = player.currentPosition.coerceAtLeast(0L),
+                    durationMs = player.duration.takeIf { d -> d > 0L } ?: 0L,
+                    playbackSpeed = player.playbackParameters.speed,
+                    hasNext = player.hasNextMediaItem(),
+                )
+            }
         }
+    }
+
+    companion object {
+        private const val MAX_QUEUE_IPC_SIZE = 20
     }
 }

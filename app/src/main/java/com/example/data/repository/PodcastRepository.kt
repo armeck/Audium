@@ -56,34 +56,33 @@ class PodcastRepository(
 
     val downloadQueueEpisodes: Flow<List<EpisodeWithPodcast>> = dao.observeDownloadQueueEpisodes()
 
+    val continueListeningEpisodes: Flow<List<EpisodeWithPodcast>> = dao.observeContinueListeningEpisodes()
+
+    val latestUnlistenedEpisodes: Flow<List<EpisodeWithPodcast>> = dao.observeLatestUnlistenedEpisodes()
+
     val folderSummaries: Flow<List<FolderSummary>> = combine(
         dao.observeAllFolders(),
+        dao.observeFolderStats(),
         dao.observeAllFolderPodcastRefs(),
-        dao.observeAllEpisodesWithPodcast(),
-        dao.observeAllExclusions(),
-    ) { folders, refs, episodes, exclusions ->
-        val exclusionPairs = exclusions.map { it.folderId to it.episodeId }.toSet()
+        dao.observeAllPodcasts(),
+    ) { folders, stats, refs, podcasts ->
+        val statsByFolder = stats.associateBy { it.folderId }
         val refsByFolder = refs.groupBy({ it.folderId }, { it.podcastId })
-        val episodesByPodcast = episodes.groupBy { it.podcastId }
+        val podcastById = podcasts.associateBy { it.id }
 
         folders.map { folder ->
-            val podcastIds = refsByFolder[folder.id].orEmpty()
-            val folderEpisodes = podcastIds
-                .flatMap { episodesByPodcast[it].orEmpty() }
-                .filter { !it.isListened && (folder.id to it.id) !in exclusionPairs }
-                .sortedByDescending { it.publishedAtMs }
-
-            val artworks = folderEpisodes
-                .map { it.resolvedArtworkUrl }
+            val st = statsByFolder[folder.id]
+            val artworks = refsByFolder[folder.id].orEmpty()
+                .mapNotNull { podcastById[it]?.artworkUrl }
                 .filter { it.isNotBlank() }
                 .distinct()
                 .take(4)
 
             FolderSummary(
                 folder = folder,
-                podcastCount = podcastIds.size,
-                unlistenedCount = folderEpisodes.size,
-                downloadedCount = folderEpisodes.count { it.isDownloaded },
+                podcastCount = st?.podcastCount ?: refsByFolder[folder.id]?.size ?: 0,
+                unlistenedCount = st?.unlistenedCount ?: 0,
+                downloadedCount = st?.downloadedCount ?: 0,
                 previewArtworks = artworks,
             )
         }
@@ -91,21 +90,24 @@ class PodcastRepository(
 
     val podcastsWithMeta: Flow<List<PodcastWithMeta>> = combine(
         dao.observeAllPodcasts(),
-        dao.observeAllEpisodesWithPodcast(),
+        dao.observePodcastStats(),
         dao.observeAllFolderPodcastRefs(),
-    ) { podcasts, episodes, refs ->
-        val episodesByPodcast = episodes.groupBy { it.podcastId }
+    ) { podcasts, stats, refs ->
+        val statsByPodcast = stats.associateBy { it.podcastId }
         val foldersByPodcast = refs.groupBy({ it.podcastId }, { it.folderId })
         podcasts.map { podcast ->
-            val showEpisodes = episodesByPodcast[podcast.id].orEmpty()
+            val st = statsByPodcast[podcast.id]
             PodcastWithMeta(
                 podcast = podcast,
-                unlistenedCount = showEpisodes.count { !it.isListened },
-                totalCount = showEpisodes.size,
+                unlistenedCount = st?.unlistenedCount ?: 0,
+                totalCount = st?.totalCount ?: 0,
                 folderIds = foldersByPodcast[podcast.id].orEmpty(),
             )
         }
     }
+
+    fun observeEpisodeWithPodcast(episodeId: Long): Flow<EpisodeWithPodcast?> =
+        dao.observeEpisodeWithPodcast(episodeId)
 
     fun observeFolder(folderId: Long): Flow<FolderEntity?> = dao.observeFolder(folderId)
 
@@ -153,6 +155,52 @@ class PodcastRepository(
         if (cleaned.isEmpty()) return@withContext emptyList()
         itunesApi.searchPodcasts(term = cleaned).results.filter { !it.feedUrl.isNullOrBlank() }
     }
+
+    suspend fun fetchRecommendedPodcasts(
+        queryTerms: List<String>,
+        excludedFeedUrls: Set<String>,
+        limit: Int = 10,
+    ): List<ItunesPodcastDto> = withContext(Dispatchers.IO) {
+        val normalizedExcluded = excludedFeedUrls.map { it.trim().lowercase() }.toSet()
+        val buckets = mutableListOf<List<ItunesPodcastDto>>()
+        for (term in queryTerms.take(2)) {
+            val cleaned = term.trim()
+            if (cleaned.isEmpty()) continue
+            val hits = runCatching {
+                itunesApi.searchPodcasts(term = cleaned, limit = 12).results
+            }.getOrDefault(emptyList())
+                .filter { dto ->
+                    val feed = dto.feedUrl?.trim()?.lowercase().orEmpty()
+                    feed.isNotBlank() && feed !in normalizedExcluded
+                }
+            if (hits.isNotEmpty()) {
+                buckets.add(hits)
+            }
+        }
+        val merged = mutableListOf<ItunesPodcastDto>()
+        val seenKeys = mutableSetOf<String>()
+        val maxSize = buckets.maxOfOrNull { it.size } ?: 0
+        for (idx in 0 until maxSize) {
+            for (bucket in buckets) {
+                if (idx < bucket.size) {
+                    val candidate = bucket[idx]
+                    val key = candidate.feedUrl?.trim()?.lowercase()
+                        ?: candidate.collectionId?.toString()
+                        ?: continue
+                    if (seenKeys.add(key)) {
+                        merged.add(candidate)
+                        if (merged.size >= limit) return@withContext merged
+                    }
+                }
+            }
+        }
+        merged
+    }
+
+    suspend fun previewPodcastFeed(feedUrl: String): com.example.data.remote.ParsedPodcastFeed =
+        withContext(Dispatchers.IO) {
+            rssFeedParser.fetchAndParse(feedUrl.trim())
+        }
 
     suspend fun subscribeByFeedUrl(
         feedUrl: String,
@@ -279,6 +327,7 @@ class PodcastRepository(
     suspend fun createFolder(
         name: String,
         iconKey: String,
+        colorKey: String = "default",
         autoDownloadEnabled: Boolean,
     ): Long = withContext(Dispatchers.IO) {
         val nextSort = dao.getMaxFolderSortOrder() + 1
@@ -286,6 +335,7 @@ class PodcastRepository(
             FolderEntity(
                 name = name.trim(),
                 iconKey = iconKey,
+                colorKey = colorKey,
                 sortOrder = nextSort,
                 autoDownloadEnabled = autoDownloadEnabled,
             ),
@@ -537,6 +587,7 @@ class PodcastRepository(
                     FolderEntity(
                         name = folderName.trim(),
                         iconKey = OpmlCodec.inferFolderIconKey(folderName),
+                        colorKey = OpmlCodec.inferFolderColorKey(folderName),
                         sortOrder = nextSort,
                         autoDownloadEnabled = false,
                     ),

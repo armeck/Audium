@@ -6,15 +6,30 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -24,10 +39,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Podcasts
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -49,13 +66,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -63,7 +83,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.local.FolderEntity
+import com.example.data.local.NavTab
 import com.example.data.local.PodcastEntity
+import com.example.data.remote.OpmlCodec
 import com.example.ui.components.AddRssUrlDialog
 import com.example.ui.components.AssignPodcastToFoldersSheet
 import com.example.ui.components.FolderEditorDialog
@@ -75,14 +97,18 @@ import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.FolderDetailScreen
 import com.example.ui.screens.FoldersScreen
+import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.ShowDetailScreen
 import com.example.ui.screens.ShowsScreen
 import com.example.ui.theme.AudiumTheme
+import com.example.ui.theme.isDarkThemeMode
 import com.example.ui.viewmodel.AudiumViewModel
 import com.example.ui.viewmodel.UiMessageEvent
+import kotlinx.coroutines.flow.flowOf
 
 private data class TopLevelDestination(
+    val tab: NavTab,
     val route: String,
     val label: String,
     val selectedIcon: ImageVector,
@@ -90,29 +116,41 @@ private data class TopLevelDestination(
     val testTag: String,
 )
 
-private val topLevelDestinations = listOf(
-    TopLevelDestination(
+private val topLevelDestinationsByTab: Map<NavTab, TopLevelDestination> = mapOf(
+    NavTab.HOME to TopLevelDestination(
+        tab = NavTab.HOME,
+        route = Routes.HOME,
+        label = "Home",
+        selectedIcon = Icons.Filled.Home,
+        unselectedIcon = Icons.Outlined.Home,
+        testTag = "nav_tab_home",
+    ),
+    NavTab.FOLDERS to TopLevelDestination(
+        tab = NavTab.FOLDERS,
         route = Routes.FOLDERS,
         label = "Folders",
         selectedIcon = Icons.Filled.Folder,
         unselectedIcon = Icons.Outlined.Folder,
         testTag = "nav_tab_folders",
     ),
-    TopLevelDestination(
+    NavTab.DISCOVER to TopLevelDestination(
+        tab = NavTab.DISCOVER,
         route = Routes.DISCOVER,
         label = "Discover",
         selectedIcon = Icons.Filled.Explore,
         unselectedIcon = Icons.Outlined.Explore,
         testTag = "nav_tab_discover",
     ),
-    TopLevelDestination(
+    NavTab.SHOWS to TopLevelDestination(
+        tab = NavTab.SHOWS,
         route = Routes.SHOWS,
         label = "Shows",
         selectedIcon = Icons.Filled.Podcasts,
         unselectedIcon = Icons.Outlined.Podcasts,
         testTag = "nav_tab_shows",
     ),
-    TopLevelDestination(
+    NavTab.DOWNLOADS to TopLevelDestination(
+        tab = NavTab.DOWNLOADS,
         route = Routes.DOWNLOADS,
         label = "Downloads",
         selectedIcon = Icons.Filled.DownloadForOffline,
@@ -121,13 +159,37 @@ private val topLevelDestinations = listOf(
     ),
 )
 
+private val allTopLevelRoutes: Set<String> = topLevelDestinationsByTab.values.map { it.route }.toSet()
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            AudiumTheme {
-                AudiumApp(activity = this)
+            val viewModel: AudiumViewModel = viewModel()
+            val preferences by viewModel.preferences.collectAsStateWithLifecycle()
+            val isDark = isDarkThemeMode(preferences.themeMode)
+
+            LaunchedEffect(isDark) {
+                val barStyle = if (isDark) {
+                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(
+                        android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.TRANSPARENT,
+                    )
+                }
+                enableEdgeToEdge(
+                    statusBarStyle = barStyle,
+                    navigationBarStyle = barStyle,
+                )
+            }
+
+            AudiumTheme(
+                themeMode = preferences.themeMode,
+                dynamicColor = preferences.useDynamicColor,
+            ) {
+                AudiumApp(activity = this, viewModel = viewModel)
             }
         }
     }
@@ -136,7 +198,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AudiumApp(
     activity: ComponentActivity,
-    viewModel: AudiumViewModel = viewModel(),
+    viewModel: AudiumViewModel,
 ) {
     val context = LocalContext.current
     val navController = rememberNavController()
@@ -147,9 +209,12 @@ private fun AudiumApp(
     val podcastsWithMeta by viewModel.podcastsWithMeta.collectAsStateWithLifecycle()
     val subscribedUrls by viewModel.subscribedFeedUrls.collectAsStateWithLifecycle()
     val downloadQueue by viewModel.downloadQueueEpisodes.collectAsStateWithLifecycle()
-    val allEpisodes by viewModel.allEpisodes.collectAsStateWithLifecycle()
+    val continueListening by viewModel.continueListeningEpisodes.collectAsStateWithLifecycle()
+    val latestEpisodes by viewModel.latestEpisodes.collectAsStateWithLifecycle()
+    val recommendationsState by viewModel.recommendationsState.collectAsStateWithLifecycle()
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val discoverState by viewModel.discoverState.collectAsStateWithLifecycle()
+    val previewState by viewModel.previewState.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val subscribingFeedUrl by viewModel.isSubscribingFeed.collectAsStateWithLifecycle()
     val opmlState by viewModel.opmlState.collectAsStateWithLifecycle()
@@ -246,11 +311,39 @@ private fun AudiumApp(
         }
     }
 
-    val isTopLevel = topLevelDestinations.any { it.route == currentRoute }
-    val miniPlayerVisible = playbackState.activeEpisodeId != null
-    val activeEpisode = remember(allEpisodes, playbackState.activeEpisodeId) {
-        allEpisodes.firstOrNull { it.id == playbackState.activeEpisodeId }
+    val visibleDestinations = remember(preferences.navTabOrder, preferences.hiddenNavTabs) {
+        preferences.visibleNavTabs.mapNotNull { topLevelDestinationsByTab[it] }
     }
+    var hasAppliedInitialRoute by remember { mutableStateOf(false) }
+
+    fun navigateToTopLevel(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    LaunchedEffect(preferences.navTabOrder, preferences.hiddenNavTabs) {
+        if (!hasAppliedInitialRoute && visibleDestinations.isNotEmpty()) {
+            hasAppliedInitialRoute = true
+            val firstRoute = visibleDestinations.first().route
+            if (currentRoute == Routes.HOME && NavTab.HOME in preferences.hiddenNavTabs && firstRoute != Routes.HOME) {
+                navController.navigate(firstRoute) {
+                    popUpTo(Routes.HOME) { inclusive = true }
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
+
+    val isTopLevel = currentRoute in allTopLevelRoutes
+    val miniPlayerVisible = playbackState.activeEpisodeId != null
+    val activeEpisodeFlow = remember(playbackState.activeEpisodeId) {
+        val id = playbackState.activeEpisodeId
+        if (id != null) viewModel.observeEpisodeWithPodcast(id) else flowOf(null)
+    }
+    val activeEpisode by activeEpisodeFlow.collectAsStateWithLifecycle(initialValue = null)
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavRail = maxWidth >= 600.dp
@@ -262,7 +355,20 @@ private fun AudiumApp(
             bottomBar = {
                 if (!useNavRail) {
                     Column(modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
-                        if (miniPlayerVisible) {
+                        AnimatedVisibility(
+                            visible = miniPlayerVisible,
+                            enter = slideInVertically(
+                                initialOffsetY = { it / 2 },
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioLowBouncy,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                            ) + fadeIn(tween(220)),
+                            exit = slideOutVertically(
+                                targetOffsetY = { it / 2 },
+                                animationSpec = tween(180, easing = FastOutSlowInEasing),
+                            ) + fadeOut(tween(150)),
+                        ) {
                             MiniPlayerBar(
                                 playbackState = playbackState,
                                 onExpandClick = { showFullPlayer = true },
@@ -276,24 +382,25 @@ private fun AudiumApp(
                         }
                         if (isTopLevel) {
                             NavigationBar {
-                                topLevelDestinations.forEach { dest ->
+                                visibleDestinations.forEach { dest ->
                                     val selected = currentRoute == dest.route
                                     NavigationBarItem(
                                         selected = selected,
-                                        onClick = {
-                                            navController.navigate(dest.route) {
-                                                popUpTo(Routes.FOLDERS) { saveState = true }
-                                                launchSingleTop = true
-                                                restoreState = true
-                                            }
-                                        },
+                                        onClick = { navigateToTopLevel(dest.route) },
                                         icon = {
                                             Icon(
                                                 imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
                                                 contentDescription = dest.label,
                                             )
                                         },
-                                        label = { Text(dest.label) },
+                                        label = {
+                                            Text(
+                                                text = dest.label,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
                                         modifier = Modifier.testTag(dest.testTag),
                                     )
                                 }
@@ -306,28 +413,29 @@ private fun AudiumApp(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding),
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding),
             ) {
                 if (useNavRail && isTopLevel) {
                     NavigationRail {
-                        topLevelDestinations.forEach { dest ->
+                        visibleDestinations.forEach { dest ->
                             val selected = currentRoute == dest.route
                             NavigationRailItem(
                                 selected = selected,
-                                onClick = {
-                                    navController.navigate(dest.route) {
-                                        popUpTo(Routes.FOLDERS) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
+                                onClick = { navigateToTopLevel(dest.route) },
                                 icon = {
                                     Icon(
                                         imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
                                         contentDescription = dest.label,
                                     )
                                 },
-                                label = { Text(dest.label) },
+                                label = {
+                                    Text(
+                                        text = dest.label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
                                 modifier = Modifier.testTag(dest.testTag),
                             )
                         }
@@ -335,11 +443,113 @@ private fun AudiumApp(
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    val topLevelRoutes = allTopLevelRoutes
                     NavHost(
                         navController = navController,
-                        startDestination = Routes.FOLDERS,
+                        startDestination = Routes.HOME,
                         modifier = Modifier.fillMaxSize(),
+                        enterTransition = {
+                            val switchingTabs =
+                                initialState.destination.route in topLevelRoutes &&
+                                    targetState.destination.route in topLevelRoutes
+                            if (switchingTabs) {
+                                fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
+                                    scaleIn(
+                                        initialScale = 0.97f,
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMedium,
+                                        ),
+                                    )
+                            } else {
+                                fadeIn(animationSpec = tween(240, easing = FastOutSlowInEasing)) +
+                                    slideInHorizontally(
+                                        initialOffsetX = { it / 12 },
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMediumLow,
+                                        ),
+                                    )
+                            }
+                        },
+                        exitTransition = {
+                            val switchingTabs =
+                                initialState.destination.route in topLevelRoutes &&
+                                    targetState.destination.route in topLevelRoutes
+                            if (switchingTabs) {
+                                fadeOut(animationSpec = tween(160, easing = FastOutSlowInEasing))
+                            } else {
+                                fadeOut(animationSpec = tween(180, easing = FastOutSlowInEasing)) +
+                                    scaleOut(
+                                        targetScale = 0.96f,
+                                        transformOrigin = TransformOrigin(0.5f, 0.5f),
+                                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                    )
+                            }
+                        },
+                        popEnterTransition = {
+                            fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
+                                scaleIn(
+                                    initialScale = 0.95f,
+                                    transformOrigin = TransformOrigin(0.5f, 0.5f),
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow,
+                                    ),
+                                )
+                        },
+                        popExitTransition = {
+                            fadeOut(animationSpec = tween(200, easing = FastOutSlowInEasing)) +
+                                scaleOut(
+                                    targetScale = 0.90f,
+                                    transformOrigin = TransformOrigin(0.5f, 0.5f),
+                                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                ) +
+                                slideOutHorizontally(
+                                    targetOffsetX = { it / 10 },
+                                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                )
+                        },
                     ) {
+                        composable(Routes.HOME) {
+                            HomeScreen(
+                                hasSubscribedShows = podcastsWithMeta.isNotEmpty(),
+                                continueListening = continueListening,
+                                latestEpisodes = latestEpisodes,
+                                recommendationsState = recommendationsState,
+                                previewState = previewState,
+                                subscribedFeedUrls = subscribedUrls,
+                                subscribingFeedUrl = subscribingFeedUrl,
+                                playbackState = playbackState,
+                                isRefreshing = isRefreshing,
+                                bottomPaddingDp = if (useNavRail && miniPlayerVisible) 84 else 0,
+                                onEnsureRecommendations = viewModel::ensureRecommendationsLoaded,
+                                onRefreshRecommendations = { viewModel.refreshRecommendations(advanceSeed = true) },
+                                onRefreshFeedsClick = viewModel::refreshAllFeeds,
+                                onSettingsClick = { navController.navigate(Routes.SETTINGS) },
+                                onDiscoverClick = { navigateToTopLevel(Routes.DISCOVER) },
+                                onImportOpmlClick = ::launchOpmlImport,
+                                onPlayEpisode = { episode, queue ->
+                                    ensureNotificationPermission()
+                                    viewModel.playEpisode(episode, queue, folderId = null)
+                                },
+                                onDownloadEpisode = { epId ->
+                                    ensureNotificationPermission()
+                                    viewModel.downloadEpisode(epId)
+                                },
+                                onCancelDownload = viewModel::cancelDownload,
+                                onDeleteDownload = viewModel::deleteDownload,
+                                onMarkListenedRemove = { epId ->
+                                    viewModel.markListenedAndRemove(epId, folderId = null)
+                                },
+                                onPreviewPodcast = viewModel::openPodcastPreview,
+                                onDismissPreview = viewModel::dismissPodcastPreview,
+                                onSubscribeClick = { feedUrl, artwork ->
+                                    viewModel.subscribeByFeedUrl(feedUrl, artwork)
+                                },
+                            )
+                        }
+
                         composable(Routes.FOLDERS) {
                             FoldersScreen(
                                 folderSummaries = folderSummaries,
@@ -355,20 +565,19 @@ private fun AudiumApp(
                                 onManageFolderShowsClick = { managingFolderShows = it },
                                 onCreateFolderClick = { showCreateFolderDialog = true },
                                 onQuickPresetClick = { name, iconKey ->
-                                    viewModel.createFolder(name, iconKey, autoDownloadEnabled = false)
+                                    viewModel.createFolder(
+                                        name = name,
+                                        iconKey = iconKey,
+                                        colorKey = OpmlCodec.inferFolderColorKey(name),
+                                        autoDownloadEnabled = false,
+                                    )
                                 },
                                 onEditFolderClick = { editingFolder = it },
                                 onMoveFolderUp = viewModel::moveFolderUp,
                                 onMoveFolderDown = viewModel::moveFolderDown,
                                 onRefreshClick = viewModel::refreshAllFeeds,
                                 onSettingsClick = { navController.navigate(Routes.SETTINGS) },
-                                onDiscoverClick = {
-                                    navController.navigate(Routes.DISCOVER) {
-                                        popUpTo(Routes.FOLDERS) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
+                                onDiscoverClick = { navigateToTopLevel(Routes.DISCOVER) },
                             )
                         }
 
@@ -412,15 +621,19 @@ private fun AudiumApp(
                         composable(Routes.DISCOVER) {
                             DiscoverScreen(
                                 discoverState = discoverState,
+                                previewState = previewState,
                                 subscribedFeedUrls = subscribedUrls,
                                 subscribingFeedUrl = subscribingFeedUrl,
                                 bottomPaddingDp = if (useNavRail && miniPlayerVisible) 84 else 0,
                                 onSearch = viewModel::searchDirectory,
+                                onPreviewPodcast = viewModel::openPodcastPreview,
+                                onDismissPreview = viewModel::dismissPodcastPreview,
                                 onSubscribeClick = { feedUrl, artwork ->
                                     viewModel.subscribeByFeedUrl(feedUrl, artwork)
                                 },
                                 onAddRssUrlClick = { showAddRssDialog = true },
                                 onImportOpmlClick = ::launchOpmlImport,
+                                onSettingsClick = { navController.navigate(Routes.SETTINGS) },
                             )
                         }
 
@@ -429,19 +642,16 @@ private fun AudiumApp(
                                 shows = podcastsWithMeta,
                                 folders = folders,
                                 isRefreshing = isRefreshing,
+                                isGridView = preferences.showsGridView,
                                 bottomPaddingDp = if (useNavRail && miniPlayerVisible) 84 else 0,
+                                onToggleViewMode = viewModel::setShowsGridView,
                                 onShowClick = { podcastId ->
                                     navController.navigate(Routes.showDetail(podcastId))
                                 },
                                 onAssignFoldersClick = { assigningPodcast = it },
                                 onRefreshClick = viewModel::refreshAllFeeds,
-                                onDiscoverClick = {
-                                    navController.navigate(Routes.DISCOVER) {
-                                        popUpTo(Routes.FOLDERS) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
+                                onDiscoverClick = { navigateToTopLevel(Routes.DISCOVER) },
+                                onSettingsClick = { navController.navigate(Routes.SETTINGS) },
                             )
                         }
 
@@ -524,13 +734,34 @@ private fun AudiumApp(
                                 onAutoDeletePlayedChange = viewModel::setAutoDeletePlayed,
                                 onDefaultSpeedChange = viewModel::setPlaybackSpeed,
                                 onKeepScreenAwakeChange = viewModel::setKeepScreenAwake,
+                                onThemeModeChange = viewModel::setThemeMode,
+                                onUseDynamicColorChange = viewModel::setUseDynamicColor,
+                                onMoveNavTabUp = viewModel::moveNavTabUp,
+                                onMoveNavTabDown = viewModel::moveNavTabDown,
+                                onSetNavTabVisible = viewModel::setNavTabVisible,
+                                onResetNavTabs = viewModel::resetNavTabs,
+                                onOpenNavTab = { tab -> navigateToTopLevel(tab.route) },
                                 onImportOpmlClick = ::launchOpmlImport,
                                 onExportOpmlClick = ::launchOpmlExport,
                             )
                         }
                     }
 
-                    if (useNavRail && miniPlayerVisible) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = useNavRail && miniPlayerVisible,
+                        enter = slideInVertically(
+                            initialOffsetY = { it / 2 },
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
+                        ) + fadeIn(tween(220)),
+                        exit = slideOutVertically(
+                            targetOffsetY = { it / 2 },
+                            animationSpec = tween(180, easing = FastOutSlowInEasing),
+                        ) + fadeOut(tween(150)),
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    ) {
                         MiniPlayerBar(
                             playbackState = playbackState,
                             onExpandClick = { showFullPlayer = true },
@@ -540,7 +771,6 @@ private fun AudiumApp(
                                     viewModel.markListenedAndRemove(id, playbackState.activeFolderId)
                                 }
                             },
-                            modifier = Modifier.align(Alignment.BottomCenter),
                         )
                     }
                 }
@@ -553,8 +783,8 @@ private fun AudiumApp(
     if (showCreateFolderDialog) {
         FolderEditorDialog(
             onDismiss = { showCreateFolderDialog = false },
-            onSave = { name, iconKey, autoDl ->
-                viewModel.createFolder(name, iconKey, autoDl)
+            onSave = { name, iconKey, colorKey, autoDl ->
+                viewModel.createFolder(name, iconKey, colorKey, autoDl)
                 showCreateFolderDialog = false
             },
         )
@@ -564,9 +794,14 @@ private fun AudiumApp(
         FolderEditorDialog(
             initialFolder = folder,
             onDismiss = { editingFolder = null },
-            onSave = { name, iconKey, autoDl ->
+            onSave = { name, iconKey, colorKey, autoDl ->
                 viewModel.updateFolder(
-                    folder.copy(name = name, iconKey = iconKey, autoDownloadEnabled = autoDl),
+                    folder.copy(
+                        name = name,
+                        iconKey = iconKey,
+                        colorKey = colorKey,
+                        autoDownloadEnabled = autoDl,
+                    ),
                 )
                 editingFolder = null
             },

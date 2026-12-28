@@ -170,8 +170,8 @@ class RssFeedParser(private val httpClient: OkHttpClient) {
                                 episodes.add(
                                     ParsedEpisode(
                                         guid = resolvedGuid,
-                                        title = cleanHtml(itemTitle).ifBlank { "Untitled Episode" },
-                                        description = itemDescription,
+                                        title = cleanHtml(itemTitle).ifBlank { "Untitled Episode" }.take(240),
+                                        description = itemDescription.take(2000),
                                         audioUrl = itemAudioUrl,
                                         artworkUrl = itemArtwork.ifBlank { channelArtwork },
                                         publishedAtMs = parseDateMs(itemPubDate),
@@ -195,12 +195,14 @@ class RssFeedParser(private val httpClient: OkHttpClient) {
         }
 
         return ParsedPodcastFeed(
-            title = cleanHtml(channelTitle),
-            author = cleanHtml(channelAuthor).ifBlank { "Independent" },
-            description = channelDescription,
+            title = cleanHtml(channelTitle).take(200),
+            author = cleanHtml(channelAuthor).ifBlank { "Independent" }.take(160),
+            description = channelDescription.take(2000),
             feedUrl = feedUrl,
             artworkUrl = channelArtwork,
-            episodes = episodes.sortedByDescending { it.publishedAtMs },
+            episodes = episodes
+                .sortedByDescending { it.publishedAtMs }
+                .take(100),
         )
     }
 

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,16 +17,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -32,13 +38,17 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,19 +66,26 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.remote.ItunesPodcastDto
 import com.example.ui.components.PodcastArtwork
+import com.example.ui.components.formatDurationLabel
+import com.example.ui.components.formatRelativeDate
 import com.example.ui.viewmodel.DiscoverUiState
+import com.example.ui.viewmodel.PodcastPreviewState
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DiscoverScreen(
     discoverState: DiscoverUiState,
+    previewState: PodcastPreviewState,
     subscribedFeedUrls: Set<String>,
     subscribingFeedUrl: String?,
     bottomPaddingDp: Int,
     onSearch: (String) -> Unit,
+    onPreviewPodcast: (ItunesPodcastDto) -> Unit,
+    onDismissPreview: () -> Unit,
     onSubscribeClick: (feedUrl: String, artworkUrl: String) -> Unit,
     onAddRssUrlClick: () -> Unit,
     onImportOpmlClick: () -> Unit,
+    onSettingsClick: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -76,18 +93,28 @@ fun DiscoverScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
+            windowInsets = WindowInsets(0, 0, 0, 0),
             title = {
-                Text(
-                    text = stringResource(R.string.nav_discover),
-                    style = MaterialTheme.typography.headlineSmall,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Explore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(24.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.nav_discover),
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                }
             },
             actions = {
                 FilledTonalButton(
                     onClick = onAddRssUrlClick,
-                    modifier = Modifier
-                        .padding(end = 12.dp)
-                        .testTag("add_rss_url_button"),
+                    modifier = Modifier.testTag("add_rss_url_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Filled.RssFeed,
@@ -96,6 +123,15 @@ fun DiscoverScreen(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text("RSS URL")
+                }
+                IconButton(
+                    onClick = onSettingsClick,
+                    modifier = Modifier.testTag("discover_settings_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Settings,
+                        contentDescription = stringResource(R.string.action_settings),
+                    )
                 }
             },
         )
@@ -299,6 +335,7 @@ fun DiscoverScreen(
                             podcast = result,
                             isSubscribed = feedUrl in subscribedFeedUrls,
                             isSubscribing = subscribingFeedUrl == feedUrl,
+                            onPreviewClick = { onPreviewPodcast(result) },
                             onSubscribeClick = {
                                 if (feedUrl.isNotBlank()) {
                                     onSubscribeClick(feedUrl, result.bestArtworkUrl)
@@ -310,6 +347,30 @@ fun DiscoverScreen(
             }
         }
     }
+
+    if (previewState !is PodcastPreviewState.Idle) {
+        val previewPodcast = when (previewState) {
+            is PodcastPreviewState.Loading -> previewState.podcast
+            is PodcastPreviewState.Loaded -> previewState.podcast
+            is PodcastPreviewState.Error -> previewState.podcast
+            PodcastPreviewState.Idle -> null
+        }
+        if (previewPodcast != null) {
+            val feedUrl = previewPodcast.feedUrl.orEmpty()
+            DiscoverPodcastPreviewSheet(
+                previewState = previewState,
+                podcast = previewPodcast,
+                isSubscribed = feedUrl in subscribedFeedUrls,
+                isSubscribing = subscribingFeedUrl == feedUrl,
+                onDismiss = onDismissPreview,
+                onSubscribeClick = {
+                    if (feedUrl.isNotBlank()) {
+                        onSubscribeClick(feedUrl, previewPodcast.bestArtworkUrl)
+                    }
+                },
+            )
+        }
+    }
 }
 
 @Composable
@@ -317,6 +378,7 @@ private fun DiscoverResultRow(
     podcast: ItunesPodcastDto,
     isSubscribed: Boolean,
     isSubscribing: Boolean,
+    onPreviewClick: () -> Unit,
     onSubscribeClick: () -> Unit,
 ) {
     Card(
@@ -325,7 +387,10 @@ private fun DiscoverResultRow(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onPreviewClick)
+            .testTag("discover_result_card_${podcast.collectionId ?: 0}"),
     ) {
         Row(
             modifier = Modifier
@@ -391,6 +456,229 @@ private fun DiscoverResultRow(
                     Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Add")
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun DiscoverPodcastPreviewSheet(
+    previewState: PodcastPreviewState,
+    podcast: ItunesPodcastDto,
+    isSubscribed: Boolean,
+    isSubscribing: Boolean,
+    onDismiss: () -> Unit,
+    onSubscribeClick: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val loadedFeed = (previewState as? PodcastPreviewState.Loaded)?.feed
+    val displayTitle = loadedFeed?.title?.ifBlank { null } ?: podcast.collectionName.orEmpty()
+    val displayAuthor = loadedFeed?.author?.ifBlank { null } ?: podcast.artistName.orEmpty()
+    val displayArtwork = loadedFeed?.artworkUrl?.ifBlank { null } ?: podcast.bestArtworkUrl
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PodcastArtwork(
+                    url = displayArtwork,
+                    contentDescription = displayTitle,
+                    size = 76.dp,
+                    cornerRadius = 16.dp,
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = displayTitle,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (displayAuthor.isNotBlank()) {
+                        Text(
+                            text = displayAuthor,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        val genre = podcast.primaryGenreName.orEmpty()
+                        if (genre.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                            ) {
+                                Text(
+                                    text = genre,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        val epCount = loadedFeed?.episodes?.size ?: podcast.trackCount ?: 0
+                        if (epCount > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ) {
+                                Text(
+                                    text = if (loadedFeed != null) "$epCount recent eps" else "$epCount eps",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                when (previewState) {
+                    is PodcastPreviewState.Loading -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "Loading show details...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    is PodcastPreviewState.Loaded -> {
+                        if (previewState.feed.description.isNotBlank()) {
+                            Text(
+                                text = previewState.feed.description,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        val recent = previewState.feed.episodes.take(5)
+                        if (recent.isNotEmpty()) {
+                            HorizontalDivider()
+                            Text(
+                                text = "Recent episodes",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            recent.forEach { ep ->
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = ep.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val meta = buildList {
+                                        val date = formatRelativeDate(ep.publishedAtMs)
+                                        if (date.isNotBlank()) add(date)
+                                        val dur = formatDurationLabel(ep.durationMs)
+                                        if (dur.isNotBlank()) add(dur)
+                                    }.joinToString(" · ")
+                                    if (meta.isNotBlank()) {
+                                        Text(
+                                            text = meta,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                    if (ep.description.isNotBlank()) {
+                                        Text(
+                                            text = ep.description,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    is PodcastPreviewState.Error -> {
+                        Text(
+                            text = "Couldn't load the full RSS preview, but you can still subscribe below.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    PodcastPreviewState.Idle -> Unit
+                }
+            }
+
+            if (isSubscribing) {
+                Button(
+                    onClick = {},
+                    enabled = false,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Subscribing...")
+                }
+            } else if (isSubscribed) {
+                FilledTonalButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("preview_already_subscribed_button"),
+                ) {
+                    Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Subscribed")
+                }
+            } else {
+                Button(
+                    onClick = onSubscribeClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("preview_subscribe_button"),
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.action_subscribe))
                 }
             }
         }

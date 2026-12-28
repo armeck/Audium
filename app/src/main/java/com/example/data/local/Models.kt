@@ -48,12 +48,78 @@ data class PodcastWithMeta(
     val folderIds: List<Long>,
 )
 
+enum class ThemeMode(val label: String) {
+    SYSTEM("Match device"),
+    LIGHT("Light"),
+    DARK("Dark"),
+    TRUE_BLACK("True Black"),
+}
+
+data class FolderStatRow(
+    val folderId: Long,
+    val podcastCount: Int,
+    val unlistenedCount: Int,
+    val downloadedCount: Int,
+)
+
+data class PodcastStatRow(
+    val podcastId: Long,
+    val unlistenedCount: Int,
+    val totalCount: Int,
+)
+
+enum class NavTab(val route: String, val label: String) {
+    HOME("home", "Home"),
+    FOLDERS("folders", "Folders"),
+    DISCOVER("discover", "Discover"),
+    SHOWS("shows", "Shows"),
+    DOWNLOADS("downloads", "Downloads");
+
+    companion object {
+        val DEFAULT_ORDER: List<NavTab> = listOf(HOME, FOLDERS, DISCOVER, SHOWS, DOWNLOADS)
+        const val MIN_VISIBLE_TABS = 2
+
+        fun fromStorageKey(key: String): NavTab? =
+            entries.firstOrNull { it.name.equals(key.trim(), ignoreCase = true) }
+
+        fun parseOrder(raw: String?): List<NavTab> {
+            val parsed = raw
+                ?.split(',')
+                ?.mapNotNull(::fromStorageKey)
+                ?.distinct()
+                .orEmpty()
+            return (parsed + DEFAULT_ORDER).distinct()
+        }
+
+        fun parseHidden(raw: String?): Set<NavTab> =
+            raw?.split(',')
+                ?.mapNotNull(::fromStorageKey)
+                ?.toSet()
+                .orEmpty()
+        }
+}
+
 data class AudiumPreferences(
     val wifiAutoDownloadEnabled: Boolean = false,
     val autoDeletePlayedDownloads: Boolean = true,
     val defaultPlaybackSpeed: Float = 1.0f,
     val keepScreenAwakeInPlayer: Boolean = false,
-)
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val useDynamicColor: Boolean = false,
+    val showsGridView: Boolean = false,
+    val navTabOrder: List<NavTab> = NavTab.DEFAULT_ORDER,
+    val hiddenNavTabs: Set<NavTab> = emptySet(),
+) {
+    val visibleNavTabs: List<NavTab>
+        get() {
+            val visible = navTabOrder.filter { it !in hiddenNavTabs }
+            return if (visible.size >= NavTab.MIN_VISIBLE_TABS) {
+                visible
+            } else {
+                (visible + navTabOrder).distinct().take(NavTab.MIN_VISIBLE_TABS)
+            }
+        }
+}
 
 data class FolderRemovalUndo(
     val episodeId: Long,
@@ -83,5 +149,20 @@ object FolderIcons {
         "History" to "history",
         "Sports" to "sports",
         "Tech" to "tech",
+    )
+}
+
+object FolderColors {
+    val options: List<Pair<String, String>> = listOf(
+        "default" to "Theme",
+        "red" to "Crimson",
+        "orange" to "Amber",
+        "yellow" to "Gold",
+        "green" to "Emerald",
+        "teal" to "Teal",
+        "blue" to "Ocean",
+        "indigo" to "Indigo",
+        "purple" to "Plum",
+        "pink" to "Rose",
     )
 }

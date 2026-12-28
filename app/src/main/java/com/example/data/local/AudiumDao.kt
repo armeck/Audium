@@ -108,6 +108,38 @@ interface AudiumDao {
 
     @Query(
         """
+        SELECT f.id AS folderId,
+               COUNT(DISTINCT fp.podcastId) AS podcastCount,
+               COUNT(DISTINCT CASE
+                 WHEN e.id IS NOT NULL AND e.isListened = 0 AND ex.episodeId IS NULL THEN e.id
+               END) AS unlistenedCount,
+               COUNT(DISTINCT CASE
+                 WHEN e.id IS NOT NULL AND e.isListened = 0 AND ex.episodeId IS NULL
+                      AND e.downloadStatus = 'DOWNLOADED' AND e.localFilePath IS NOT NULL THEN e.id
+               END) AS downloadedCount
+        FROM folders f
+        LEFT JOIN folder_podcast_cross_ref fp ON fp.folderId = f.id
+        LEFT JOIN episodes e ON e.podcastId = fp.podcastId
+        LEFT JOIN folder_episode_exclusions ex ON ex.folderId = f.id AND ex.episodeId = e.id
+        GROUP BY f.id
+        """,
+    )
+    fun observeFolderStats(): Flow<List<FolderStatRow>>
+
+    @Query(
+        """
+        SELECT p.id AS podcastId,
+               COUNT(CASE WHEN e.id IS NOT NULL AND e.isListened = 0 THEN 1 END) AS unlistenedCount,
+               COUNT(e.id) AS totalCount
+        FROM podcasts p
+        LEFT JOIN episodes e ON e.podcastId = p.id
+        GROUP BY p.id
+        """,
+    )
+    fun observePodcastStats(): Flow<List<PodcastStatRow>>
+
+    @Query(
+        """
         SELECT e.*, p.title AS podcastTitle, p.author AS podcastAuthor, p.artworkUrl AS podcastArtworkUrl
         FROM episodes e
         INNER JOIN podcasts p ON e.podcastId = p.id
@@ -119,6 +151,7 @@ interface AudiumDao {
             WHERE ex.folderId = :folderId AND ex.episodeId = e.id
           )
         ORDER BY e.publishedAtMs DESC
+        LIMIT 150
         """,
     )
     fun observeFolderEpisodes(folderId: Long): Flow<List<EpisodeWithPodcast>>
@@ -136,6 +169,7 @@ interface AudiumDao {
             WHERE ex.folderId = :folderId AND ex.episodeId = e.id
           )
         ORDER BY e.publishedAtMs DESC
+        LIMIT 100
         """,
     )
     suspend fun getFolderEpisodesOnce(folderId: Long): List<EpisodeWithPodcast>
@@ -147,6 +181,7 @@ interface AudiumDao {
         INNER JOIN podcasts p ON e.podcastId = p.id
         WHERE e.podcastId = :podcastId
         ORDER BY e.publishedAtMs DESC
+        LIMIT 200
         """,
     )
     fun observePodcastEpisodes(podcastId: Long): Flow<List<EpisodeWithPodcast>>
@@ -158,6 +193,7 @@ interface AudiumDao {
         INNER JOIN podcasts p ON e.podcastId = p.id
         WHERE e.podcastId = :podcastId
         ORDER BY e.publishedAtMs DESC
+        LIMIT 200
         """,
     )
     suspend fun getPodcastEpisodesOnce(podcastId: Long): List<EpisodeWithPodcast>
@@ -169,6 +205,7 @@ interface AudiumDao {
         INNER JOIN podcasts p ON e.podcastId = p.id
         WHERE e.downloadStatus IN ('DOWNLOADED', 'DOWNLOADING', 'QUEUED', 'FAILED')
         ORDER BY e.publishedAtMs DESC
+        LIMIT 200
         """,
     )
     fun observeDownloadQueueEpisodes(): Flow<List<EpisodeWithPodcast>>
@@ -180,9 +217,45 @@ interface AudiumDao {
         INNER JOIN podcasts p ON e.podcastId = p.id
         WHERE e.downloadStatus = 'DOWNLOADED' AND e.isListened = 0
         ORDER BY e.publishedAtMs DESC
+        LIMIT 100
         """,
     )
     suspend fun getDownloadedUnlistenedEpisodesOnce(): List<EpisodeWithPodcast>
+
+    @Query(
+        """
+        SELECT e.*, p.title AS podcastTitle, p.author AS podcastAuthor, p.artworkUrl AS podcastArtworkUrl
+        FROM episodes e
+        INNER JOIN podcasts p ON e.podcastId = p.id
+        WHERE e.isListened = 0 AND e.playbackPositionMs > 0
+        ORDER BY e.publishedAtMs DESC
+        LIMIT 10
+        """,
+    )
+    fun observeContinueListeningEpisodes(): Flow<List<EpisodeWithPodcast>>
+
+    @Query(
+        """
+        SELECT e.*, p.title AS podcastTitle, p.author AS podcastAuthor, p.artworkUrl AS podcastArtworkUrl
+        FROM episodes e
+        INNER JOIN podcasts p ON e.podcastId = p.id
+        WHERE e.isListened = 0
+        ORDER BY e.publishedAtMs DESC
+        LIMIT 12
+        """,
+    )
+    fun observeLatestUnlistenedEpisodes(): Flow<List<EpisodeWithPodcast>>
+
+    @Query(
+        """
+        SELECT e.*, p.title AS podcastTitle, p.author AS podcastAuthor, p.artworkUrl AS podcastArtworkUrl
+        FROM episodes e
+        INNER JOIN podcasts p ON e.podcastId = p.id
+        WHERE e.id = :episodeId
+        LIMIT 1
+        """,
+    )
+    fun observeEpisodeWithPodcast(episodeId: Long): Flow<EpisodeWithPodcast?>
 
     @Query(
         """

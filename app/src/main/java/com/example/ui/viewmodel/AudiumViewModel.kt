@@ -10,9 +10,12 @@ import com.example.data.local.EpisodeWithPodcast
 import com.example.data.local.FolderEntity
 import com.example.data.local.FolderRemovalUndo
 import com.example.data.local.FolderSummary
+import com.example.data.local.NavTab
 import com.example.data.local.PodcastEntity
 import com.example.data.local.PodcastWithMeta
+import com.example.data.local.ThemeMode
 import com.example.data.remote.ItunesPodcastDto
+import com.example.data.remote.ParsedPodcastFeed
 import com.example.playback.PlaybackUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -40,6 +43,20 @@ sealed interface DiscoverUiState {
     data class Success(val query: String, val results: List<ItunesPodcastDto>) : DiscoverUiState
     data class Empty(val query: String) : DiscoverUiState
     data class Error(val message: String) : DiscoverUiState
+}
+
+sealed interface PodcastPreviewState {
+    data object Idle : PodcastPreviewState
+    data class Loading(val podcast: ItunesPodcastDto) : PodcastPreviewState
+    data class Loaded(val podcast: ItunesPodcastDto, val feed: ParsedPodcastFeed) : PodcastPreviewState
+    data class Error(val podcast: ItunesPodcastDto, val message: String) : PodcastPreviewState
+}
+
+sealed interface RecommendationsUiState {
+    data object Idle : RecommendationsUiState
+    data object Loading : RecommendationsUiState
+    data class Success(val basisLabel: String, val results: List<ItunesPodcastDto>) : RecommendationsUiState
+    data class Error(val message: String) : RecommendationsUiState
 }
 
 sealed interface UiMessageEvent {
@@ -70,7 +87,10 @@ class AudiumViewModel(application: Application) : AndroidViewModel(application) 
     val downloadQueueEpisodes: StateFlow<List<EpisodeWithPodcast>> = repository.downloadQueueEpisodes
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val allEpisodes: StateFlow<List<EpisodeWithPodcast>> = repository.allEpisodes
+    val continueListeningEpisodes: StateFlow<List<EpisodeWithPodcast>> = repository.continueListeningEpisodes
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val latestEpisodes: StateFlow<List<EpisodeWithPodcast>> = repository.latestUnlistenedEpisodes
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val preferences: StateFlow<AudiumPreferences> = repository.preferences
@@ -80,6 +100,12 @@ class AudiumViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _discoverState = MutableStateFlow<DiscoverUiState>(DiscoverUiState.Idle)
     val discoverState: StateFlow<DiscoverUiState> = _discoverState.asStateFlow()
+
+    private val _previewState = MutableStateFlow<PodcastPreviewState>(PodcastPreviewState.Idle)
+    val previewState: StateFlow<PodcastPreviewState> = _previewState.asStateFlow()
+
+    private val _recommendationsState = MutableStateFlow<RecommendationsUiState>(RecommendationsUiState.Idle)
+    val recommendationsState: StateFlow<RecommendationsUiState> = _recommendationsState.asStateFlow()
 
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
@@ -94,6 +120,9 @@ class AudiumViewModel(application: Application) : AndroidViewModel(application) 
     val events: SharedFlow<UiMessageEvent> = _events.asSharedFlow()
 
     private var searchJob: Job? = null
+    private var previewJob: Job? = null
+    private var recommendationsJob: Job? = null
+    private var recommendationSeedOffset = 0
 
     init {
         playbackController.connect()
@@ -110,6 +139,8 @@ class AudiumViewModel(application: Application) : AndroidViewModel(application) 
     fun observePodcastEpisodes(podcastId: Long) = repository.observePodcastEpisodes(podcastId)
 
     fun observeFolderIdsForPodcast(podcastId: Long) = repository.observeFolderIdsForPodcast(podcastId)
+
+    fun observeEpisodeWithPodcast(episodeId: Long) = repository.observeEpisodeWithPodcast(episodeId)
 
     // ---------- Discovery & RSS ----------
 
@@ -135,6 +166,117 @@ class AudiumViewModel(application: Application) : AndroidViewModel(application) 
                     err.localizedMessage ?: "Couldn't reach the podcast directory. Check your connection.",
                 )
             }
+        }
+    }
+
+    fun openPodcastPreview(podcast: ItunesPodcastDto) {
+        val feedUrl = podcast.feedUrl?.trim().orEmpty()
+        previewJob?.cancel()
+        if (feedUrl.isEmpty()) {
+            _previewState.value = PodcastPreviewState.Error(
+                podcast = podcast,
+                message = "No RSS feed URL is available for this show.",
+            )
+            return
+        }
+        previewJob = viewModelScope.launch {
+            _previewState.value = PodcastPreviewState.Loading(podcast)
+            runCatching {
+                repository.previewPodcastFeed(feedUrl)
+            }.onSuccess { feed ->
+                _previewState.value = PodcastPreviewState.Loaded(podcast, feed)
+            }.onFailure { err ->
+                _previewState.value = PodcastPreviewState.Error(
+                    podcast = podcast,
+                    message = err.localizedMessage ?: "Couldn't load the full show details.",
+                )
+            }
+        }
+    }
+
+    fun dismissPodcastPreview() {
+        previewJob?.cancel()
+        _previewState.value = PodcastPreviewState.Idle
+    }
+
+    fun ensureRecommendationsLoaded() {
+        if (_recommendationsState.value is RecommendationsUiState.Idle && podcastsWithMeta.value.isNotEmpty()) {
+            refreshRecommendations(advanceSeed = false)
+        }
+    }
+
+    fun refreshRecommendations(advanceSeed: Boolean = true) {
+        val currentPodcasts = podcastsWithMeta.value
+        if (currentPodcasts.isEmpty()) {
+            _recommendationsState.value = RecommendationsUiState.Idle
+            return
+        }
+        val pool = buildRecommendationTermPool(folders.value, currentPodcasts.map { it.podcast })
+        if (pool.isEmpty()) return
+
+        if (advanceSeed) {
+            recommendationSeedOffset = (recommendationSeedOffset + 1) % pool.size
+        }
+        val selectedTerms = buildList {
+            add(pool[recommendationSeedOffset % pool.size])
+            if (pool.size > 1) {
+                add(pool[(recommendationSeedOffset + 1) % pool.size])
+            }
+        }
+        val basisLabel = selectedTerms.joinToString(" & ")
+        val excluded = subscribedFeedUrls.value
+
+        recommendationsJob?.cancel()
+        recommendationsJob = viewModelScope.launch {
+            _recommendationsState.value = RecommendationsUiState.Loading
+            runCatching {
+                repository.fetchRecommendedPodcasts(
+                    queryTerms = selectedTerms,
+                    excludedFeedUrls = excluded,
+                    limit = 10,
+                )
+            }.onSuccess { results ->
+                _recommendationsState.value = RecommendationsUiState.Success(
+                    basisLabel = basisLabel,
+                    results = results,
+                )
+            }.onFailure { err ->
+                _recommendationsState.value = RecommendationsUiState.Error(
+                    err.localizedMessage ?: "Couldn't load recommendations right now.",
+                )
+            }
+        }
+    }
+
+    private fun buildRecommendationTermPool(
+        folderList: List<FolderEntity>,
+        podcastList: List<PodcastEntity>,
+    ): List<String> {
+        val stopWords = setOf(
+            "the", "and", "for", "with", "from", "about", "that", "this", "your", "show",
+            "podcast", "podcasts", "daily", "weekly", "radio", "general", "favorites", "all",
+            "queue", "saved", "unfiled", "listen", "later", "my", "our", "new", "live", "talk",
+        )
+        val folderTerms = folderList
+            .map { it.name.trim() }
+            .filter { name ->
+                name.length >= 3 && name.lowercase() !in stopWords
+            }
+
+        val topicKeywords = podcastList
+            .flatMap { "${it.title} ${it.description.take(120)}".split(Regex("[^A-Za-z]+")) }
+            .map { it.lowercase() }
+            .filter { it.length >= 5 && it !in stopWords }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .take(4)
+            .map { entry -> entry.key.replaceFirstChar { ch -> ch.uppercase() } }
+
+        val combined = (folderTerms + topicKeywords).distinctBy { it.lowercase() }
+        return combined.ifEmpty {
+            listOf("News", "Technology", "Science", "History", "Comedy")
         }
     }
 
@@ -188,11 +330,16 @@ class AudiumViewModel(application: Application) : AndroidViewModel(application) 
 
     // ---------- Folders ----------
 
-    fun createFolder(name: String, iconKey: String, autoDownloadEnabled: Boolean) {
+    fun createFolder(
+        name: String,
+        iconKey: String,
+        colorKey: String = "default",
+        autoDownloadEnabled: Boolean,
+    ) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
-            repository.createFolder(trimmed, iconKey, autoDownloadEnabled)
+            repository.createFolder(trimmed, iconKey, colorKey, autoDownloadEnabled)
             _events.tryEmit(UiMessageEvent.Info("Created folder \"$trimmed\""))
         }
     }
@@ -207,8 +354,15 @@ class AudiumViewModel(application: Application) : AndroidViewModel(application) 
 
     fun deleteFolder(folder: FolderEntity) {
         viewModelScope.launch {
-            repository.deleteFolder(folder.id)
-            _events.tryEmit(UiMessageEvent.Info("Deleted folder \"${folder.name}\""))
+            runCatching {
+                repository.deleteFolder(folder.id)
+            }.onSuccess {
+                _events.tryEmit(UiMessageEvent.Info("Deleted folder \"${folder.name}\""))
+            }.onFailure { err ->
+                _events.tryEmit(
+                    UiMessageEvent.Info(err.localizedMessage ?: "Couldn't delete folder \"${folder.name}\"."),
+                )
+            }
         }
     }
 
@@ -362,6 +516,53 @@ class AudiumViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { repository.preferencesRepository.setKeepScreenAwake(enabled) }
     }
 
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { repository.preferencesRepository.setThemeMode(mode) }
+    }
+
+    fun setUseDynamicColor(enabled: Boolean) {
+        viewModelScope.launch { repository.preferencesRepository.setUseDynamicColor(enabled) }
+    }
+
+    fun setShowsGridView(enabled: Boolean) {
+        viewModelScope.launch { repository.preferencesRepository.setShowsGridView(enabled) }
+    }
+
+    fun moveNavTabUp(tab: NavTab) {
+        val current = preferences.value.navTabOrder.toMutableList()
+        val idx = current.indexOf(tab)
+        if (idx > 0) {
+            val tmp = current[idx - 1]
+            current[idx - 1] = current[idx]
+            current[idx] = tmp
+            viewModelScope.launch { repository.preferencesRepository.setNavTabOrder(current) }
+        }
+    }
+
+    fun moveNavTabDown(tab: NavTab) {
+        val current = preferences.value.navTabOrder.toMutableList()
+        val idx = current.indexOf(tab)
+        if (idx in 0 until current.lastIndex) {
+            val tmp = current[idx + 1]
+            current[idx + 1] = current[idx]
+            current[idx] = tmp
+            viewModelScope.launch { repository.preferencesRepository.setNavTabOrder(current) }
+        }
+    }
+
+    fun setNavTabVisible(tab: NavTab, visible: Boolean) {
+        viewModelScope.launch {
+            repository.preferencesRepository.setNavTabVisible(tab, visible)
+        }
+    }
+
+    fun resetNavTabs() {
+        viewModelScope.launch {
+            repository.preferencesRepository.resetNavTabs()
+            _events.tryEmit(UiMessageEvent.Info("Navigation bar reset to default"))
+        }
+    }
+
     // ---------- OPML Import / Export ----------
 
     fun importOpmlFromUri(uri: Uri) {
@@ -412,7 +613,7 @@ class AudiumViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
-        playbackController.release()
+        playbackController.disconnectSafely()
         super.onCleared()
     }
 }

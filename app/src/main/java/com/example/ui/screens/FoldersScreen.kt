@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -44,12 +47,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,7 +60,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +74,11 @@ import com.example.data.local.PodcastWithMeta
 import com.example.ui.components.BundledIllustration
 import com.example.ui.components.PodcastArtwork
 import com.example.ui.components.folderIconForKey
+import com.example.ui.theme.AudiumMotion
+import com.example.ui.theme.folderColorSwatch
+import com.example.ui.theme.onUnreadBadgeColor
+import com.example.ui.theme.unreadBadgeColor
+import com.example.data.remote.OpmlCodec
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -93,7 +99,6 @@ fun FoldersScreen(
     onSettingsClick: () -> Unit,
     onDiscoverClick: () -> Unit,
 ) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var isReordering by remember { mutableStateOf(false) }
 
     val showsByFolder = remember(folderSummaries, podcasts) {
@@ -121,16 +126,26 @@ fun FoldersScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            modifier = Modifier.fillMaxSize(),
         ) {
-            LargeTopAppBar(
+            TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
                 title = {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.headlineMedium,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Folder,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.nav_folders),
+                            style = MaterialTheme.typography.headlineSmall,
+                        )
+                    }
                 },
                 actions = {
                     IconButton(
@@ -159,7 +174,6 @@ fun FoldersScreen(
                         )
                     }
                 },
-                scrollBehavior = scrollBehavior,
             )
 
             if (folderSummaries.isEmpty() && podcasts.isEmpty()) {
@@ -206,12 +220,14 @@ fun FoldersScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             FolderIcons.quickPresets.forEach { (presetName, iconKey) ->
+                                val presetSwatch = folderColorSwatch(OpmlCodec.inferFolderColorKey(presetName))
                                 AssistChip(
                                     onClick = { onQuickPresetClick(presetName, iconKey) },
                                     leadingIcon = {
                                         Icon(
                                             imageVector = folderIconForKey(iconKey),
                                             contentDescription = null,
+                                            tint = presetSwatch.iconTint,
                                             modifier = Modifier.size(16.dp),
                                         )
                                     },
@@ -235,15 +251,15 @@ fun FoldersScreen(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        top = 4.dp,
+                        top = 0.dp,
                         bottom = (bottomPaddingDp + 100).dp,
                     ),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     // Quick folder strip for instant jump straight into any folder queue
                     if (folderSummaries.isNotEmpty()) {
                         item(key = "quick_folder_strip") {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -334,9 +350,9 @@ fun FoldersScreen(
                                         )
                                         Text(
                                             text = if (unfiledShows.size == 1) {
-                                                "1 show not in a folder"
+                                                "1 show not yet in a folder (auto-grouped)"
                                             } else {
-                                                "${unfiledShows.size} shows not in a folder"
+                                                "${unfiledShows.size} shows not yet in a folder (auto-grouped)"
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -367,6 +383,7 @@ fun FoldersScreen(
 
         ExtendedFloatingActionButton(
             onClick = onCreateFolderClick,
+            shape = RoundedCornerShape(20.dp),
             icon = { Icon(Icons.Filled.Add, contentDescription = null) },
             text = { Text(stringResource(R.string.action_create_folder)) },
             modifier = Modifier
@@ -383,9 +400,10 @@ private fun QuickFolderChip(
     onClick: () -> Unit,
 ) {
     val folder = summary.folder
+    val swatch = folderColorSwatch(folder.colorKey)
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 1.dp,
         modifier = Modifier.testTag("quick_folder_chip_${folder.id}"),
@@ -398,7 +416,7 @@ private fun QuickFolderChip(
             Icon(
                 imageVector = folderIconForKey(folder.iconKey),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = swatch.iconTint,
                 modifier = Modifier.size(18.dp),
             )
             Text(
@@ -410,13 +428,13 @@ private fun QuickFolderChip(
             if (summary.unlistenedCount > 0) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
+                    color = unreadBadgeColor(),
                 ) {
                     Text(
                         text = if (summary.unlistenedCount > 99) "99+" else summary.unlistenedCount.toString(),
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = FontWeight.Bold,
+                        color = onUnreadBadgeColor(),
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                     )
                 }
@@ -440,10 +458,12 @@ private fun FolderSection(
     onMoveDownClick: () -> Unit,
 ) {
     val folder = summary.folder
+    val swatch = folderColorSwatch(folder.colorKey)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .animateContentSize(animationSpec = AudiumMotion.spatialSpring())
             .testTag("folder_section_${folder.id}"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -459,13 +479,13 @@ private fun FolderSection(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer),
+                    .background(swatch.containerColor),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = folderIconForKey(folder.iconKey),
                     contentDescription = folder.name,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    tint = swatch.onContainerColor,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -509,7 +529,11 @@ private fun FolderSection(
                 Text(
                     text = epLabel,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (summary.unlistenedCount > 0) {
+                        unreadBadgeColor()
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
             }
 
@@ -640,7 +664,7 @@ private fun PodcastCoverTile(
                 val badgeText = if (show.unlistenedCount > 99) "99+" else show.unlistenedCount.toString()
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = unreadBadgeColor(),
                     border = BorderStroke(2.dp, MaterialTheme.colorScheme.surface),
                     shadowElevation = 2.dp,
                     modifier = Modifier
@@ -651,7 +675,7 @@ private fun PodcastCoverTile(
                         text = badgeText,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        color = onUnreadBadgeColor(),
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                     )
                 }

@@ -1,5 +1,13 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,10 +38,8 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -46,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -57,6 +64,7 @@ import com.example.R
 import com.example.data.local.DownloadStatus
 import com.example.data.local.EpisodeWithPodcast
 import com.example.playback.PlaybackUiState
+import com.example.ui.theme.AudiumMotion
 
 @Composable
 fun MiniPlayerBar(
@@ -74,13 +82,19 @@ fun MiniPlayerBar(
         0f
     }
 
+    val miniPlayCorner by animateDpAsState(
+        targetValue = if (playbackState.isPlaying) 11.dp else 19.dp,
+        animationSpec = AudiumMotion.morphCornerSpring(),
+        label = "mini_play_corner",
+    )
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .clickable(onClick = onExpandClick)
             .testTag("mini_player_bar"),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 4.dp,
     ) {
@@ -88,14 +102,14 @@ fun MiniPlayerBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PodcastArtwork(
                     url = playbackState.artworkUrl,
                     contentDescription = playbackState.podcastTitle,
                     size = 44.dp,
-                    cornerRadius = 10.dp,
+                    cornerRadius = 12.dp,
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -128,34 +142,53 @@ fun MiniPlayerBar(
                     onClick = onPlayPauseClick,
                     modifier = Modifier.testTag("mini_player_play_pause_button"),
                 ) {
-                    if (playbackState.isBuffering) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (playbackState.isPlaying) {
-                                Icons.Filled.Pause
-                            } else {
-                                Icons.Filled.PlayArrow
-                            },
-                            contentDescription = if (playbackState.isPlaying) {
-                                stringResource(R.string.action_pause)
-                            } else {
-                                stringResource(R.string.action_play)
-                            },
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(28.dp),
-                        )
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(miniPlayCorner))
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (playbackState.isBuffering) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        } else {
+                            AnimatedContent(
+                                targetState = playbackState.isPlaying,
+                                transitionSpec = {
+                                    (fadeIn() + scaleIn(initialScale = 0.7f)) togetherWith
+                                        (fadeOut() + scaleOut(targetScale = 0.7f))
+                                },
+                                label = "mini_play_icon",
+                            ) { playing ->
+                                Icon(
+                                    imageVector = if (playing) {
+                                        Icons.Filled.Pause
+                                    } else {
+                                        Icons.Filled.PlayArrow
+                                    },
+                                    contentDescription = if (playing) {
+                                        stringResource(R.string.action_pause)
+                                    } else {
+                                        stringResource(R.string.action_play)
+                                    },
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }
-            LinearProgressIndicator(
-                progress = { progress },
+            SquigglyProgressBar(
+                progress = progress,
+                isAnimating = playbackState.isPlaying && !playbackState.isBuffering,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.5.dp),
+                    .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             )
         }
     }
@@ -203,11 +236,20 @@ fun FullPlayerSheet(
                 .padding(bottom = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            val artworkScale by animateFloatAsState(
+                targetValue = if (playbackState.isPlaying) 1.0f else 0.92f,
+                animationSpec = AudiumMotion.scaleSpring(),
+                label = "artwork_scale",
+            )
             PodcastArtwork(
                 url = playbackState.artworkUrl.ifBlank { activeEpisode?.resolvedArtworkUrl.orEmpty() },
                 contentDescription = playbackState.podcastTitle,
                 size = 240.dp,
-                cornerRadius = 28.dp,
+                cornerRadius = 32.dp,
+                modifier = Modifier.graphicsLayer {
+                    scaleX = artworkScale
+                    scaleY = artworkScale
+                },
             )
 
             Spacer(Modifier.height(24.dp))
@@ -231,8 +273,10 @@ fun FullPlayerSheet(
 
             Spacer(Modifier.height(20.dp))
 
-            Slider(
+            SquigglySeekBar(
                 value = currentFraction,
+                isPlaying = playbackState.isPlaying && !playbackState.isBuffering,
+                isScrubbing = isScrubbing,
                 onValueChange = {
                     isScrubbing = true
                     scrubValue = it
@@ -271,32 +315,47 @@ fun FullPlayerSheet(
 
             Spacer(Modifier.height(20.dp))
 
-            // Primary transport controls
+            // Expressive morphing primary transport controls
+            val playCorner by animateDpAsState(
+                targetValue = if (playbackState.isPlaying) 22.dp else 38.dp,
+                animationSpec = AudiumMotion.morphCornerSpring(),
+                label = "full_player_play_corner",
+            )
+            val playWidth by animateDpAsState(
+                targetValue = if (playbackState.isPlaying) 88.dp else 76.dp,
+                animationSpec = AudiumMotion.morphCornerSpring(),
+                label = "full_player_play_width",
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val rewindDesc = stringResource(R.string.action_rewind_15)
-                IconButton(
+                Surface(
                     onClick = onSeekBack15,
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
-                        .size(56.dp)
+                        .size(width = 68.dp, height = 56.dp)
                         .testTag("full_player_rewind_button"),
                 ) {
-                    Text(
-                        text = "-15s",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.semantics { contentDescription = rewindDesc },
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "-15s",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.semantics { contentDescription = rewindDesc },
+                        )
+                    }
                 }
 
                 FilledIconButton(
                     onClick = onPlayPause,
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(playCorner),
                     modifier = Modifier
-                        .size(72.dp)
+                        .size(width = playWidth, height = 74.dp)
                         .testTag("full_player_play_pause_button"),
                 ) {
                     if (playbackState.isBuffering) {
@@ -306,33 +365,47 @@ fun FullPlayerSheet(
                             modifier = Modifier.size(28.dp),
                         )
                     } else {
-                        Icon(
-                            imageVector = if (playbackState.isPlaying) {
-                                Icons.Filled.Pause
-                            } else {
-                                Icons.Filled.PlayArrow
+                        AnimatedContent(
+                            targetState = playbackState.isPlaying,
+                            transitionSpec = {
+                                (fadeIn() + scaleIn(initialScale = 0.72f)) togetherWith
+                                    (fadeOut() + scaleOut(targetScale = 0.72f))
                             },
-                            contentDescription = if (playbackState.isPlaying) {
-                                stringResource(R.string.action_pause)
-                            } else {
-                                stringResource(R.string.action_play)
-                            },
-                            modifier = Modifier.size(38.dp),
-                        )
+                            label = "full_player_play_icon",
+                        ) { playing ->
+                            Icon(
+                                imageVector = if (playing) {
+                                    Icons.Filled.Pause
+                                } else {
+                                    Icons.Filled.PlayArrow
+                                },
+                                contentDescription = if (playing) {
+                                    stringResource(R.string.action_pause)
+                                } else {
+                                    stringResource(R.string.action_play)
+                                },
+                                modifier = Modifier.size(38.dp),
+                            )
+                        }
                     }
                 }
 
-                IconButton(
+                Surface(
                     onClick = onSeekForward30,
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
-                        .size(56.dp)
+                        .size(width = 68.dp, height = 56.dp)
                         .testTag("full_player_forward_button"),
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Forward30,
-                        contentDescription = stringResource(R.string.action_forward_30),
-                        modifier = Modifier.size(32.dp),
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.Forward30,
+                            contentDescription = stringResource(R.string.action_forward_30),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
                 }
             }
 
@@ -407,10 +480,10 @@ fun FullPlayerSheet(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 ),
-                shape = RoundedCornerShape(16.dp),
+                shape = CircleShape,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .height(54.dp)
                     .testTag("full_player_mark_listened_button"),
             ) {
                 Icon(

@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +59,9 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +71,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -73,6 +79,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.DownloadStatus
 import com.example.data.local.EpisodeWithPodcast
+import com.example.ui.theme.AudiumMotion
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -283,11 +290,14 @@ fun EpisodeCardRow(
     onMarkListenedRemoveClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val containerColor = if (isActive) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
-    }
+    val containerColor by animateColorAsState(
+        targetValue = if (isActive) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        label = "episode_card_bg",
+    )
 
     Card(
         modifier = modifier
@@ -342,29 +352,73 @@ fun EpisodeCardRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (episode.description.isNotBlank()) {
+                        var isDescriptionExpanded by remember(episode.id) { mutableStateOf(false) }
+                        var canExpandDescription by remember(episode.id) { mutableStateOf(false) }
+
                         Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = episode.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateContentSize(animationSpec = AudiumMotion.spatialSpring())
+                                .then(
+                                    if (canExpandDescription || isDescriptionExpanded) {
+                                        Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { isDescriptionExpanded = !isDescriptionExpanded }
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .testTag("episode_description_toggle_${episode.id}"),
+                        ) {
+                            Text(
+                                text = episode.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = if (isDescriptionExpanded) Int.MAX_VALUE else 2,
+                                overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { result ->
+                                    if (!isDescriptionExpanded && result.hasVisualOverflow) {
+                                        canExpandDescription = true
+                                    }
+                                },
+                            )
+                            if (canExpandDescription || isDescriptionExpanded) {
+                                Text(
+                                    text = if (isDescriptionExpanded) "Show less" else "Show more",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            if (episode.playbackPositionMs > 0L && episode.durationMs > 0L && !episode.isListened) {
+            if ((episode.playbackPositionMs > 0L || isActive) && episode.durationMs > 0L && !episode.isListened) {
                 Spacer(Modifier.height(10.dp))
                 val progress = (episode.playbackPositionMs.toFloat() / episode.durationMs.toFloat())
                     .coerceIn(0.02f, 1f)
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(CircleShape),
-                )
+                if (isActive && isPlaying) {
+                    SquigglyProgressBar(
+                        progress = progress,
+                        isAnimating = true,
+                        strokeWidth = 2.6.dp,
+                        amplitude = 1.8.dp,
+                        wavelength = 16.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(CircleShape),
+                    )
+                }
             }
 
             Spacer(Modifier.height(6.dp))
@@ -379,14 +433,23 @@ fun EpisodeCardRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Surface(
-                        onClick = onPlayClick,
-                        shape = CircleShape,
-                        color = if (isActive) {
+                    val playPillCorner by animateDpAsState(
+                        targetValue = if (isActive && isPlaying) 12.dp else 22.dp,
+                        animationSpec = AudiumMotion.morphCornerSpring(),
+                        label = "episode_play_pill_corner",
+                    )
+                    val playPillColor by animateColorAsState(
+                        targetValue = if (isActive) {
                             MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.secondaryContainer
                         },
+                        label = "episode_play_pill_color",
+                    )
+                    Surface(
+                        onClick = onPlayClick,
+                        shape = RoundedCornerShape(playPillCorner),
+                        color = playPillColor,
                         modifier = Modifier.testTag("play_episode_button_${episode.id}"),
                     ) {
                         Row(
