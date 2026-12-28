@@ -6,6 +6,8 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -28,6 +30,10 @@ class PreferencesRepository(private val context: Context) {
         val SHOWS_GRID_VIEW = booleanPreferencesKey("shows_grid_view")
         val NAV_TAB_ORDER = stringPreferencesKey("nav_tab_order")
         val HIDDEN_NAV_TABS = stringPreferencesKey("hidden_nav_tabs")
+        val SKIP_BACK_SECONDS = intPreferencesKey("skip_back_seconds")
+        val SKIP_FORWARD_SECONDS = intPreferencesKey("skip_forward_seconds")
+        val AUTO_PLAY_NEXT = booleanPreferencesKey("auto_play_next_episode")
+        val TOTAL_LISTENED_SECONDS = longPreferencesKey("total_listened_seconds")
     }
 
     val preferences: Flow<AudiumPreferences> = context.audiumDataStore.data.map { prefs ->
@@ -46,6 +52,10 @@ class PreferencesRepository(private val context: Context) {
             showsGridView = prefs[Keys.SHOWS_GRID_VIEW] ?: false,
             navTabOrder = NavTab.parseOrder(prefs[Keys.NAV_TAB_ORDER]),
             hiddenNavTabs = NavTab.parseHidden(prefs[Keys.HIDDEN_NAV_TABS]),
+            skipBackSeconds = (prefs[Keys.SKIP_BACK_SECONDS] ?: 10).coerceIn(5, 120),
+            skipForwardSeconds = (prefs[Keys.SKIP_FORWARD_SECONDS] ?: 30).coerceIn(5, 180),
+            autoPlayNextEpisode = prefs[Keys.AUTO_PLAY_NEXT] ?: false,
+            totalListenedSeconds = (prefs[Keys.TOTAL_LISTENED_SECONDS] ?: 0L).coerceAtLeast(0L),
         )
     }
 
@@ -108,5 +118,29 @@ class PreferencesRepository(private val context: Context) {
             it.remove(Keys.NAV_TAB_ORDER)
             it.remove(Keys.HIDDEN_NAV_TABS)
         }
+    }
+
+    suspend fun setSkipBackSeconds(seconds: Int) {
+        context.audiumDataStore.edit { it[Keys.SKIP_BACK_SECONDS] = seconds.coerceIn(5, 120) }
+    }
+
+    suspend fun setSkipForwardSeconds(seconds: Int) {
+        context.audiumDataStore.edit { it[Keys.SKIP_FORWARD_SECONDS] = seconds.coerceIn(5, 180) }
+    }
+
+    suspend fun setAutoPlayNextEpisode(enabled: Boolean) {
+        context.audiumDataStore.edit { it[Keys.AUTO_PLAY_NEXT] = enabled }
+    }
+
+    suspend fun addListenedSeconds(deltaSeconds: Long) {
+        if (deltaSeconds <= 0L) return
+        context.audiumDataStore.edit { prefs ->
+            val current = prefs[Keys.TOTAL_LISTENED_SECONDS] ?: 0L
+            prefs[Keys.TOTAL_LISTENED_SECONDS] = (current + deltaSeconds).coerceAtLeast(0L)
+        }
+    }
+
+    suspend fun resetListenedSeconds() {
+        context.audiumDataStore.edit { it[Keys.TOTAL_LISTENED_SECONDS] = 0L }
     }
 }

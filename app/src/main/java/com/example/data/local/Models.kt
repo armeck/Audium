@@ -68,6 +68,15 @@ data class PodcastStatRow(
     val totalCount: Int,
 )
 
+data class LibraryStatsRow(
+    val podcastCount: Int = 0,
+    val folderCount: Int = 0,
+    val listenedEpisodeCount: Int = 0,
+    val unlistenedEpisodeCount: Int = 0,
+    val downloadedEpisodeCount: Int = 0,
+    val downloadedBytes: Long = 0L,
+)
+
 enum class NavTab(val route: String, val label: String) {
     HOME("home", "Home"),
     FOLDERS("folders", "Folders"),
@@ -109,6 +118,10 @@ data class AudiumPreferences(
     val showsGridView: Boolean = false,
     val navTabOrder: List<NavTab> = NavTab.DEFAULT_ORDER,
     val hiddenNavTabs: Set<NavTab> = emptySet(),
+    val skipBackSeconds: Int = 10,
+    val skipForwardSeconds: Int = 30,
+    val autoPlayNextEpisode: Boolean = false,
+    val totalListenedSeconds: Long = 0L,
 ) {
     val visibleNavTabs: List<NavTab>
         get() {

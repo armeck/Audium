@@ -35,6 +35,8 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Podcasts
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
@@ -60,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.AudiumPreferences
 import com.example.data.local.FolderSummary
+import com.example.data.local.LibraryStatsRow
 import com.example.data.local.NavTab
 import com.example.data.local.ThemeMode
 import com.example.ui.components.folderIconForKey
@@ -72,6 +75,7 @@ import com.example.ui.viewmodel.OpmlTransferState
 @Composable
 fun SettingsScreen(
     preferences: AudiumPreferences,
+    libraryStats: LibraryStatsRow,
     folderSummaries: List<FolderSummary>,
     opmlState: OpmlTransferState,
     bottomPaddingDp: Int,
@@ -79,6 +83,9 @@ fun SettingsScreen(
     onWifiAutoDownloadChange: (Boolean) -> Unit,
     onAutoDeletePlayedChange: (Boolean) -> Unit,
     onDefaultSpeedChange: (Float) -> Unit,
+    onSkipBackSecondsChange: (Int) -> Unit,
+    onSkipForwardSecondsChange: (Int) -> Unit,
+    onAutoPlayNextChange: (Boolean) -> Unit,
     onKeepScreenAwakeChange: (Boolean) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onUseDynamicColorChange: (Boolean) -> Unit,
@@ -87,10 +94,13 @@ fun SettingsScreen(
     onSetNavTabVisible: (NavTab, Boolean) -> Unit,
     onResetNavTabs: () -> Unit,
     onOpenNavTab: (NavTab) -> Unit,
+    onResetListeningTime: () -> Unit,
     onImportOpmlClick: () -> Unit,
     onExportOpmlClick: () -> Unit,
 ) {
     val speedOptions = listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+    val skipBackOptions = listOf(5, 10, 15, 30)
+    val skipForwardOptions = listOf(15, 30, 45, 60)
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
@@ -402,6 +412,75 @@ fun SettingsScreen(
                                 )
                             }
                         }
+
+                        Spacer(Modifier.height(2.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.FastRewind,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "Skip back interval",
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            skipBackOptions.forEach { sec ->
+                                FilterChip(
+                                    selected = preferences.skipBackSeconds == sec,
+                                    onClick = { onSkipBackSecondsChange(sec) },
+                                    label = { Text("${sec}s") },
+                                    modifier = Modifier.testTag("setting_skip_back_$sec"),
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(2.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.FastForward,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "Skip forward interval",
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            skipForwardOptions.forEach { sec ->
+                                FilterChip(
+                                    selected = preferences.skipForwardSeconds == sec,
+                                    onClick = { onSkipForwardSecondsChange(sec) },
+                                    label = { Text("${sec}s") },
+                                    modifier = Modifier.testTag("setting_skip_forward_$sec"),
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "Applies to both the phone player and Android Auto skip controls. Set intro-skip times individually on each show's page.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+
+                        SettingSwitchRow(
+                            title = "Auto-play next episode",
+                            subtitle = "Automatically advance to the next episode in the queue when one finishes",
+                            checked = preferences.autoPlayNextEpisode,
+                            onCheckedChange = onAutoPlayNextChange,
+                            testTag = "setting_autoplay_next_switch",
+                        )
+
                         SettingSwitchRow(
                             title = "Keep screen awake in player",
                             subtitle = "Useful when docked on a desk or mount",
@@ -411,6 +490,24 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
+
+            item {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Statistics",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+
+            item {
+                SettingsStatsCard(
+                    totalListenedSeconds = preferences.totalListenedSeconds,
+                    libraryStats = libraryStats,
+                    onResetListeningTime = onResetListeningTime,
+                )
             }
 
             item {

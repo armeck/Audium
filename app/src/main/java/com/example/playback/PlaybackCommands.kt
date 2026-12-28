@@ -43,6 +43,8 @@ object MediaIds {
 
 object PlaybackCommands {
     const val ACTION_MARK_LISTENED_REMOVE = "com.example.audium.ACTION_MARK_LISTENED_REMOVE"
+    const val ACTION_SKIP_BACK = "com.example.audium.ACTION_SKIP_BACK"
+    const val ACTION_SKIP_FORWARD = "com.example.audium.ACTION_SKIP_FORWARD"
     const val EXTRA_EPISODE_ID = "extra_episode_id"
     const val EXTRA_FOLDER_ID = "extra_folder_id"
 }

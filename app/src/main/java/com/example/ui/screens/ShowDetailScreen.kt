@@ -18,10 +18,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,9 +32,11 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,9 +81,11 @@ fun ShowDetailScreen(
     onCancelDownload: (Long) -> Unit,
     onDeleteDownload: (Long) -> Unit,
     onToggleListened: (episodeId: Long, isListened: Boolean) -> Unit,
+    onUpdateIntroSkip: (Int) -> Unit,
 ) {
     var filter by remember { mutableStateOf(ShowFilter.UNLISTENED) }
     var showUnsubscribeConfirm by remember { mutableStateOf(false) }
+    var showIntroSkipDialog by remember { mutableStateOf(false) }
 
     val filteredEpisodes = remember(episodes, filter) {
         when (filter) {
@@ -162,22 +168,47 @@ fun ShowDetailScreen(
                                     color = MaterialTheme.colorScheme.primary,
                                 )
                                 Spacer(Modifier.height(6.dp))
-                                FilledTonalButton(
-                                    onClick = onAssignFoldersClick,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                    modifier = Modifier.testTag("show_detail_folders_button"),
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.DriveFileMove,
-                                        contentDescription = null,
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        if (folderNames.isEmpty()) "Add to folder"
-                                        else folderNames.joinToString(", "),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    FilledTonalButton(
+                                        onClick = onAssignFoldersClick,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier.testTag("show_detail_folders_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.DriveFileMove,
+                                            contentDescription = null,
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            if (folderNames.isEmpty()) "Add to folder"
+                                            else folderNames.joinToString(", "),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+
+                                    FilledTonalButton(
+                                        onClick = { showIntroSkipDialog = true },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier.testTag("show_detail_intro_skip_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.FastForward,
+                                            contentDescription = null,
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = if (podcast.introSkipSeconds > 0) {
+                                                "Intro: ${formatIntroSkipLabel(podcast.introSkipSeconds)}"
+                                            } else {
+                                                "Skip intro"
+                                            },
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -285,4 +316,93 @@ fun ShowDetailScreen(
             },
         )
     }
+
+    if (showIntroSkipDialog && podcast != null) {
+        IntroSkipDialog(
+            podcastTitle = podcast.title,
+            currentSeconds = podcast.introSkipSeconds,
+            onDismiss = { showIntroSkipDialog = false },
+            onSave = { seconds ->
+                showIntroSkipDialog = false
+                onUpdateIntroSkip(seconds)
+            },
+        )
+    }
+}
+
+private fun formatIntroSkipLabel(seconds: Int): String = when {
+    seconds <= 0 -> "Off"
+    seconds % 60 == 0 -> "${seconds / 60}m"
+    seconds > 60 -> "${seconds / 60}m ${seconds % 60}s"
+    else -> "${seconds}s"
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun IntroSkipDialog(
+    podcastTitle: String,
+    currentSeconds: Int,
+    onDismiss: () -> Unit,
+    onSave: (Int) -> Unit,
+) {
+    val presets = remember { listOf(0, 15, 30, 45, 60, 90, 120, 180) }
+    var textValue by remember(currentSeconds) {
+        mutableStateOf(if (currentSeconds > 0) currentSeconds.toString() else "")
+    }
+    val parsedSeconds = textValue.trim().toIntOrNull()?.coerceIn(0, 600) ?: 0
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Skip intro for show") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "New episodes of \"$podcastTitle\" start at this time to skip opening ads or intros. In-progress episodes keep their saved resume spot.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    presets.forEach { preset ->
+                        FilterChip(
+                            selected = parsedSeconds == preset,
+                            onClick = { textValue = if (preset == 0) "" else preset.toString() },
+                            label = { Text(formatIntroSkipLabel(preset)) },
+                            modifier = Modifier.testTag("intro_skip_preset_$preset"),
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = textValue,
+                    onValueChange = { input ->
+                        if (input.length <= 3 && input.all { it.isDigit() }) {
+                            textValue = input
+                        }
+                    },
+                    label = { Text("Custom start offset (seconds)") },
+                    placeholder = { Text("0 (disabled)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("intro_skip_custom_input"),
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(parsedSeconds) },
+                modifier = Modifier.testTag("intro_skip_save_button"),
+            ) {
+                Text(stringResource(R.string.action_save))
+            }
+        },
+    )
 }

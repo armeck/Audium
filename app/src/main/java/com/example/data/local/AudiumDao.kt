@@ -65,6 +65,22 @@ interface AudiumDao {
     @Query("DELETE FROM podcasts WHERE id = :podcastId")
     suspend fun deletePodcast(podcastId: Long)
 
+    @Query("UPDATE podcasts SET introSkipSeconds = :seconds WHERE id = :podcastId")
+    suspend fun updatePodcastIntroSkip(podcastId: Long, seconds: Int)
+
+    @Query(
+        """
+        SELECT
+            (SELECT COUNT(*) FROM podcasts) AS podcastCount,
+            (SELECT COUNT(*) FROM folders) AS folderCount,
+            (SELECT COUNT(*) FROM episodes WHERE isListened = 1) AS listenedEpisodeCount,
+            (SELECT COUNT(*) FROM episodes WHERE isListened = 0) AS unlistenedEpisodeCount,
+            (SELECT COUNT(*) FROM episodes WHERE downloadStatus = 'DOWNLOADED' AND localFilePath IS NOT NULL) AS downloadedEpisodeCount,
+            (SELECT COALESCE(SUM(fileSizeBytes), 0) FROM episodes WHERE downloadStatus = 'DOWNLOADED' AND localFilePath IS NOT NULL) AS downloadedBytes
+        """,
+    )
+    fun observeLibraryStats(): Flow<LibraryStatsRow>
+
     // ---------- Folder <-> Podcast CrossRef ----------
 
     @Query("SELECT * FROM folder_podcast_cross_ref")

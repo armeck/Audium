@@ -199,10 +199,12 @@ fun MiniPlayerBar(
 fun FullPlayerSheet(
     playbackState: PlaybackUiState,
     activeEpisode: EpisodeWithPodcast?,
+    skipBackSeconds: Int = 10,
+    skipForwardSeconds: Int = 30,
     onDismiss: () -> Unit,
     onPlayPause: () -> Unit,
-    onSeekBack15: () -> Unit,
-    onSeekForward30: () -> Unit,
+    onSeekBack: () -> Unit,
+    onSeekForward: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSelectSpeed: (Float) -> Unit,
     onDownloadClick: () -> Unit,
@@ -332,18 +334,18 @@ fun FullPlayerSheet(
                 horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val rewindDesc = stringResource(R.string.action_rewind_15)
+                val rewindDesc = stringResource(R.string.action_skip_back_seconds, skipBackSeconds)
                 Surface(
-                    onClick = onSeekBack15,
+                    onClick = onSeekBack,
                     shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
-                        .size(width = 68.dp, height = 56.dp)
+                        .size(width = 72.dp, height = 56.dp)
                         .testTag("full_player_rewind_button"),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
-                            text = "-15s",
+                            text = "-${skipBackSeconds}s",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.semantics { contentDescription = rewindDesc },
@@ -390,20 +392,21 @@ fun FullPlayerSheet(
                     }
                 }
 
+                val forwardDesc = stringResource(R.string.action_skip_forward_seconds, skipForwardSeconds)
                 Surface(
-                    onClick = onSeekForward30,
+                    onClick = onSeekForward,
                     shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
-                        .size(width = 68.dp, height = 56.dp)
+                        .size(width = 72.dp, height = 56.dp)
                         .testTag("full_player_forward_button"),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Filled.Forward30,
-                            contentDescription = stringResource(R.string.action_forward_30),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(28.dp),
+                        Text(
+                            text = "+${skipForwardSeconds}s",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.semantics { contentDescription = forwardDesc },
                         )
                     }
                 }

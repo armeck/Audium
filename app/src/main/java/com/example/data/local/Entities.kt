@@ -25,6 +25,7 @@ data class PodcastEntity(
     val feedUrl: String,
     val artworkUrl: String,
     val lastRefreshedAtMs: Long = System.currentTimeMillis(),
+    val introSkipSeconds: Int = 0,
 )
 
 @Entity(tableName = "folders")

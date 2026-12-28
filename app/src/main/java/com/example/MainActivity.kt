@@ -213,6 +213,7 @@ private fun AudiumApp(
     val latestEpisodes by viewModel.latestEpisodes.collectAsStateWithLifecycle()
     val recommendationsState by viewModel.recommendationsState.collectAsStateWithLifecycle()
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
+    val libraryStats by viewModel.libraryStats.collectAsStateWithLifecycle()
     val discoverState by viewModel.discoverState.collectAsStateWithLifecycle()
     val previewState by viewModel.previewState.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
@@ -693,6 +694,9 @@ private fun AudiumApp(
                                 onCancelDownload = viewModel::cancelDownload,
                                 onDeleteDownload = viewModel::deleteDownload,
                                 onToggleListened = viewModel::toggleEpisodeListened,
+                                onUpdateIntroSkip = { seconds ->
+                                    viewModel.updatePodcastIntroSkip(podcastId, seconds)
+                                },
                             )
                         }
 
@@ -726,6 +730,7 @@ private fun AudiumApp(
                         composable(Routes.SETTINGS) {
                             SettingsScreen(
                                 preferences = preferences,
+                                libraryStats = libraryStats,
                                 folderSummaries = folderSummaries,
                                 opmlState = opmlState,
                                 bottomPaddingDp = contentBottomPadding,
@@ -733,6 +738,9 @@ private fun AudiumApp(
                                 onWifiAutoDownloadChange = viewModel::setWifiAutoDownload,
                                 onAutoDeletePlayedChange = viewModel::setAutoDeletePlayed,
                                 onDefaultSpeedChange = viewModel::setPlaybackSpeed,
+                                onSkipBackSecondsChange = viewModel::setSkipBackSeconds,
+                                onSkipForwardSecondsChange = viewModel::setSkipForwardSeconds,
+                                onAutoPlayNextChange = viewModel::setAutoPlayNextEpisode,
                                 onKeepScreenAwakeChange = viewModel::setKeepScreenAwake,
                                 onThemeModeChange = viewModel::setThemeMode,
                                 onUseDynamicColorChange = viewModel::setUseDynamicColor,
@@ -741,6 +749,7 @@ private fun AudiumApp(
                                 onSetNavTabVisible = viewModel::setNavTabVisible,
                                 onResetNavTabs = viewModel::resetNavTabs,
                                 onOpenNavTab = { tab -> navigateToTopLevel(tab.route) },
+                                onResetListeningTime = viewModel::resetListenedSeconds,
                                 onImportOpmlClick = ::launchOpmlImport,
                                 onExportOpmlClick = ::launchOpmlExport,
                             )
@@ -863,10 +872,12 @@ private fun AudiumApp(
         FullPlayerSheet(
             playbackState = playbackState,
             activeEpisode = activeEpisode,
+            skipBackSeconds = preferences.skipBackSeconds,
+            skipForwardSeconds = preferences.skipForwardSeconds,
             onDismiss = { showFullPlayer = false },
             onPlayPause = viewModel::togglePlayPause,
-            onSeekBack15 = viewModel::seekBack15,
-            onSeekForward30 = viewModel::seekForward30,
+            onSeekBack = viewModel::seekBack,
+            onSeekForward = viewModel::seekForward,
             onSeekTo = viewModel::seekTo,
             onSelectSpeed = viewModel::setPlaybackSpeed,
             onDownloadClick = {

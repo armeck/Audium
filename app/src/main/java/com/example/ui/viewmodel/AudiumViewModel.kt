@@ -10,6 +10,7 @@ import com.example.data.local.EpisodeWithPodcast
 import com.example.data.local.FolderEntity
 import com.example.data.local.FolderRemovalUndo
 import com.example.data.local.FolderSummary
+import com.example.data.local.LibraryStatsRow
 import com.example.data.local.NavTab
 import com.example.data.local.PodcastEntity
 import com.example.data.local.PodcastWithMeta
@@ -95,6 +96,9 @@ class AudiumViewModel(application: Application) : AndroidViewModel(application) 
 
     val preferences: StateFlow<AudiumPreferences> = repository.preferences
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AudiumPreferences())
+
+    val libraryStats: StateFlow<LibraryStatsRow> = repository.libraryStats
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryStatsRow())
 
     val playbackState: StateFlow<PlaybackUiState> = playbackController.state
 
@@ -414,9 +418,9 @@ class AudiumViewModel(application: Application) : AndroidViewModel(application) 
 
     fun togglePlayPause() = playbackController.togglePlayPause()
 
-    fun seekBack15() = playbackController.seekBack15()
+    fun seekBack() = playbackController.seekBack()
 
-    fun seekForward30() = playbackController.seekForward30()
+    fun seekForward() = playbackController.seekForward()
 
     fun seekTo(positionMs: Long) = playbackController.seekTo(positionMs)
 
@@ -560,6 +564,33 @@ class AudiumViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             repository.preferencesRepository.resetNavTabs()
             _events.tryEmit(UiMessageEvent.Info("Navigation bar reset to default"))
+        }
+    }
+
+    fun setSkipBackSeconds(seconds: Int) {
+        viewModelScope.launch { repository.preferencesRepository.setSkipBackSeconds(seconds) }
+    }
+
+    fun setSkipForwardSeconds(seconds: Int) {
+        viewModelScope.launch { repository.preferencesRepository.setSkipForwardSeconds(seconds) }
+    }
+
+    fun setAutoPlayNextEpisode(enabled: Boolean) {
+        viewModelScope.launch { repository.preferencesRepository.setAutoPlayNextEpisode(enabled) }
+    }
+
+    fun updatePodcastIntroSkip(podcastId: Long, seconds: Int) {
+        viewModelScope.launch {
+            repository.updatePodcastIntroSkip(podcastId, seconds)
+            val msg = if (seconds > 0) "Intro skip set to ${seconds}s" else "Intro skip turned off"
+            _events.tryEmit(UiMessageEvent.Info(msg))
+        }
+    }
+
+    fun resetListenedSeconds() {
+        viewModelScope.launch {
+            repository.preferencesRepository.resetListenedSeconds()
+            _events.tryEmit(UiMessageEvent.Info("Listening time counter reset"))
         }
     }
 

@@ -17,6 +17,7 @@ import com.example.data.local.FolderEpisodeExclusionEntity
 import com.example.data.local.FolderPodcastCrossRef
 import com.example.data.local.FolderRemovalUndo
 import com.example.data.local.FolderSummary
+import com.example.data.local.LibraryStatsRow
 import com.example.data.local.PodcastEntity
 import com.example.data.local.PodcastWithMeta
 import com.example.data.local.PreferencesRepository
@@ -59,6 +60,8 @@ class PodcastRepository(
     val continueListeningEpisodes: Flow<List<EpisodeWithPodcast>> = dao.observeContinueListeningEpisodes()
 
     val latestUnlistenedEpisodes: Flow<List<EpisodeWithPodcast>> = dao.observeLatestUnlistenedEpisodes()
+
+    val libraryStats: Flow<LibraryStatsRow> = dao.observeLibraryStats()
 
     val folderSummaries: Flow<List<FolderSummary>> = combine(
         dao.observeAllFolders(),
@@ -135,6 +138,12 @@ class PodcastRepository(
         dao.getFolderEpisodesOnce(folderId)
 
     suspend fun getAllPodcastsOnce(): List<PodcastEntity> = dao.getAllPodcastsOnce()
+
+    suspend fun getPodcastOnce(podcastId: Long): PodcastEntity? = dao.getPodcastOnce(podcastId)
+
+    suspend fun updatePodcastIntroSkip(podcastId: Long, seconds: Int) = withContext(Dispatchers.IO) {
+        dao.updatePodcastIntroSkip(podcastId, seconds.coerceIn(0, 600))
+    }
 
     suspend fun getPodcastEpisodesOnce(podcastId: Long): List<EpisodeWithPodcast> =
         dao.getPodcastEpisodesOnce(podcastId)

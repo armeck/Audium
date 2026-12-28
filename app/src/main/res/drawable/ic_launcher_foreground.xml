@@ -1,8 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/audium_icon_concept_b_1798422003743"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Bold coral broadcast wave arcs matching Audium Concept B, sized boldly for the 66dp safe zone -->
+    <!-- Outer arc: center (54, 49), radius 22.5, angles -134° to -46° -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M38.4,32.8 A22.5,22.5 0 0 1 69.6,32.8"
+        android:strokeColor="#F15D51"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.0" />
+
+    <!-- Middle arc: center (54, 49), radius 15.2, angles -134° to -46° -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M43.4,38.1 A15.2,15.2 0 0 1 64.6,38.1"
+        android:strokeColor="#F15D51"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.0" />
+
+    <!-- Inner arc: center (54, 49), radius 8.4, angles -134° to -46° -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M48.2,43.0 A8.4,8.4 0 0 1 59.8,43.0"
+        android:strokeColor="#F15D51"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.0" />
+
+    <!-- Rear peeking folder tab in Audium cream with clean gap above front body -->
+    <path
+        android:fillColor="#EDECE8"
+        android:pathData="M49.6,45.8 L72.5,45.8 Q76.0,45.8 76.0,49.3 L76.0,49.8 L53.2,49.8 Q51.4,49.8 50.3,48.3 L48.8,46.4 Q49.1,45.8 49.6,45.8 Z" />
+
+    <!-- Front stacked folder body in Audium cream (#EDECE8) -->
+    <path
+        android:fillColor="#EDECE8"
+        android:pathData="M33.5,44.2 L43.4,44.2 Q45.6,44.2 47.0,45.9 L50.4,50.1 Q51.8,51.8 54.0,51.8 L74.5,51.8 Q79.0,51.8 79.0,56.3 L79.0,71.5 Q79.0,76.0 74.5,76.0 L33.5,76.0 Q29.0,76.0 29.0,71.5 L29.0,48.7 Q29.0,44.2 33.5,44.2 Z" />
+
+</vector>

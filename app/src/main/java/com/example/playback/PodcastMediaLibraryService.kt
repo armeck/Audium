@@ -7,6 +7,7 @@ import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
@@ -46,15 +47,25 @@ import java.util.Locale
 class PodcastMediaLibraryService : MediaLibraryService() {
 
     private lateinit var repository: PodcastRepository
-    private lateinit var player: ExoPlayer
+    private lateinit var exoPlayer: ExoPlayer
+    private lateinit var player: ForwardingPlayer
     private var mediaLibrarySession: MediaLibrarySession? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var positionPersistJob: Job? = null
     private var lastAutoCompletedEpisodeId: Long = -1L
     private var lastPersistedEpisodeId: Long = -1L
     private var lastPersistedPositionMs: Long = -1L
+    private var hasAppliedInitialSpeed: Boolean = false
+
+    @Volatile
+    private var skipBackSeconds: Int = 10
+
+    @Volatile
+    private var skipForwardSeconds: Int = 30
 
     private val markListenedCommand = SessionCommand(PlaybackCommands.ACTION_MARK_LISTENED_REMOVE, Bundle.EMPTY)
+    private val skipBackCommand = SessionCommand(PlaybackCommands.ACTION_SKIP_BACK, Bundle.EMPTY)
+    private val skipForwardCommand = SessionCommand(PlaybackCommands.ACTION_SKIP_FORWARD, Bundle.EMPTY)
 
     private val markListenedButton: CommandButton by lazy {
         CommandButton.Builder(CommandButton.ICON_CHECK_CIRCLE_FILLED)
@@ -62,6 +73,40 @@ class PodcastMediaLibraryService : MediaLibraryService() {
             .setSessionCommand(markListenedCommand)
             .build()
     }
+
+    private fun buildSkipBackButton(seconds: Int): CommandButton {
+        val icon = when (seconds) {
+            5 -> CommandButton.ICON_SKIP_BACK_5
+            10 -> CommandButton.ICON_SKIP_BACK_10
+            15 -> CommandButton.ICON_SKIP_BACK_15
+            30 -> CommandButton.ICON_SKIP_BACK_30
+            else -> CommandButton.ICON_SKIP_BACK
+        }
+        return CommandButton.Builder(icon)
+            .setDisplayName(getString(R.string.action_skip_back_seconds, seconds))
+            .setSessionCommand(skipBackCommand)
+            .build()
+    }
+
+    private fun buildSkipForwardButton(seconds: Int): CommandButton {
+        val icon = when (seconds) {
+            5 -> CommandButton.ICON_SKIP_FORWARD_5
+            10 -> CommandButton.ICON_SKIP_FORWARD_10
+            15 -> CommandButton.ICON_SKIP_FORWARD_15
+            30 -> CommandButton.ICON_SKIP_FORWARD_30
+            else -> CommandButton.ICON_SKIP_FORWARD
+        }
+        return CommandButton.Builder(icon)
+            .setDisplayName(getString(R.string.action_skip_forward_seconds, seconds))
+            .setSessionCommand(skipForwardCommand)
+            .build()
+    }
+
+    private fun buildCustomLayout(): ImmutableList<CommandButton> = ImmutableList.of(
+        buildSkipBackButton(skipBackSeconds),
+        buildSkipForwardButton(skipForwardSeconds),
+        markListenedButton,
+    )
 
     override fun onCreate() {
         super.onCreate()
@@ -73,23 +118,33 @@ class PodcastMediaLibraryService : MediaLibraryService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
             .build()
 
-        player = ExoPlayer.Builder(this)
+        exoPlayer = ExoPlayer.Builder(this)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
-            .setSeekBackIncrementMs(15_000L)
-            .setSeekForwardIncrementMs(30_000L)
+            .setSeekBackIncrementMs(skipBackSeconds * 1000L)
+            .setSeekForwardIncrementMs(skipForwardSeconds * 1000L)
             .build()
+        exoPlayer.pauseAtEndOfMediaItems = true
 
-        player.addListener(playerListener)
+        player = object : ForwardingPlayer(exoPlayer) {
+            override fun getSeekBackIncrement(): Long = skipBackSeconds * 1000L
 
-        serviceScope.launch {
-            runCatching {
-                val prefs = repository.preferencesRepository.getPreferencesOnce()
-                if (mediaLibrarySession != null) {
-                    player.setPlaybackSpeed(prefs.defaultPlaybackSpeed)
-                }
+            override fun getSeekForwardIncrement(): Long = skipForwardSeconds * 1000L
+
+            override fun seekBack() {
+                val target = (currentPosition - seekBackIncrement).coerceAtLeast(0L)
+                seekTo(target)
+            }
+
+            override fun seekForward() {
+                val dur = duration
+                val rawTarget = currentPosition + seekForwardIncrement
+                val target = if (dur > 0L) rawTarget.coerceAtMost(dur) else rawTarget
+                seekTo(target)
             }
         }
+
+        exoPlayer.addListener(playerListener)
 
         val sessionActivityIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -103,9 +158,27 @@ class PodcastMediaLibraryService : MediaLibraryService() {
 
         mediaLibrarySession = MediaLibrarySession.Builder(this, player, libraryCallback)
             .setSessionActivity(sessionActivityPendingIntent)
-            .setCustomLayout(ImmutableList.of(markListenedButton))
+            .setCustomLayout(buildCustomLayout())
             .setCommandButtonsForMediaItems(ImmutableList.of(markListenedButton))
             .build()
+
+        serviceScope.launch {
+            repository.preferences.collect { prefs ->
+                val session = mediaLibrarySession ?: return@collect
+                val skipChanged = prefs.skipBackSeconds != skipBackSeconds ||
+                    prefs.skipForwardSeconds != skipForwardSeconds
+                skipBackSeconds = prefs.skipBackSeconds
+                skipForwardSeconds = prefs.skipForwardSeconds
+                exoPlayer.pauseAtEndOfMediaItems = !prefs.autoPlayNextEpisode
+                if (!hasAppliedInitialSpeed) {
+                    hasAppliedInitialSpeed = true
+                    exoPlayer.setPlaybackSpeed(prefs.defaultPlaybackSpeed)
+                }
+                if (skipChanged) {
+                    session.setCustomLayout(buildCustomLayout())
+                }
+            }
+        }
 
         serviceScope.launch {
             repository.libraryChanges.collect { parentId ->
@@ -131,8 +204,8 @@ class PodcastMediaLibraryService : MediaLibraryService() {
         persistCurrentPositionNow()
         positionPersistJob?.cancel()
         mediaLibrarySession?.run {
-            player.removeListener(playerListener)
-            player.release()
+            exoPlayer.removeListener(playerListener)
+            exoPlayer.release()
             release()
         }
         mediaLibrarySession = null
@@ -140,27 +213,51 @@ class PodcastMediaLibraryService : MediaLibraryService() {
         super.onDestroy()
     }
 
+    private fun markFinishedEpisodeIfNeeded() {
+        val finishedItem = exoPlayer.currentMediaItem ?: return
+        val episodeId = MediaIds.parseEpisodeId(finishedItem.mediaId) ?: return
+        val folderId = MediaIds.parseEpisodeFolderId(finishedItem.mediaId)
+        if (episodeId != lastAutoCompletedEpisodeId) {
+            lastAutoCompletedEpisodeId = episodeId
+            serviceScope.launch {
+                repository.markEpisodeListenedAndRemove(episodeId, folderId)
+            }
+        }
+    }
+
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             when (playbackState) {
-                Player.STATE_ENDED -> {
-                    val finishedItem = player.currentMediaItem ?: return
-                    val episodeId = MediaIds.parseEpisodeId(finishedItem.mediaId) ?: return
-                    val folderId = MediaIds.parseEpisodeFolderId(finishedItem.mediaId)
-                    if (episodeId != lastAutoCompletedEpisodeId) {
-                        lastAutoCompletedEpisodeId = episodeId
-                        serviceScope.launch {
-                            repository.markEpisodeListenedAndRemove(episodeId, folderId)
-                        }
-                    }
-                }
+                Player.STATE_ENDED -> markFinishedEpisodeIfNeeded()
                 Player.STATE_READY -> {
-                    val currentEpId = player.currentMediaItem?.mediaId?.let(MediaIds::parseEpisodeId)
+                    val currentEpId = exoPlayer.currentMediaItem?.mediaId?.let(MediaIds::parseEpisodeId)
                     if (currentEpId != null && currentEpId != lastAutoCompletedEpisodeId) {
                         lastAutoCompletedEpisodeId = -1L
                     }
                 }
                 else -> Unit
+            }
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                markFinishedEpisodeIfNeeded()
+            }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
+            val episodeId = mediaItem?.mediaId?.let(MediaIds::parseEpisodeId) ?: return
+            serviceScope.launch {
+                val ep = repository.getEpisodeWithPodcastOnce(episodeId) ?: return@launch
+                val introSec = repository.getPodcastOnce(ep.podcastId)?.introSkipSeconds ?: 0
+                val targetMs = resolveStartPositionMs(ep, 0L, introSec)
+                if (targetMs > 0L &&
+                    exoPlayer.currentMediaItem?.mediaId == mediaItem.mediaId &&
+                    exoPlayer.currentPosition < 2_500L
+                ) {
+                    exoPlayer.seekTo(targetMs)
+                }
             }
         }
 
@@ -171,11 +268,11 @@ class PodcastMediaLibraryService : MediaLibraryService() {
         override fun onPlayerError(error: PlaybackException) {
             // Keep service alive and avoid crashing on broken/unreachable RSS audio URLs
             android.util.Log.w("AudiumPlayback", "Playback error: ${error.errorCodeName} - ${error.message}")
-            if (player.hasNextMediaItem()) {
-                player.seekToNextMediaItem()
-                player.prepare()
+            if (exoPlayer.hasNextMediaItem() && !exoPlayer.pauseAtEndOfMediaItems) {
+                exoPlayer.seekToNextMediaItem()
+                exoPlayer.prepare()
             } else {
-                player.pause()
+                exoPlayer.pause()
             }
         }
     }
@@ -189,6 +286,8 @@ class PodcastMediaLibraryService : MediaLibraryService() {
             val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
                 .buildUpon()
                 .add(markListenedCommand)
+                .add(skipBackCommand)
+                .add(skipForwardCommand)
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -312,8 +411,9 @@ class PodcastMediaLibraryService : MediaLibraryService() {
                     val targetIdx = folderQueue.indexOfFirst { it.id == episodeId }
                     if (targetIdx >= 0) {
                         val window = folderQueue.drop(targetIdx).take(MAX_IPC_QUEUE_SIZE)
-                        val resumePos = window.first().playbackPositionMs.takeIf { it > 0L }
-                            ?: if (startPositionMs == C.TIME_UNSET) 0L else startPositionMs
+                        val firstEp = window.first()
+                        val introSec = repository.getPodcastOnce(firstEp.podcastId)?.introSkipSeconds ?: 0
+                        val resumePos = resolveStartPositionMs(firstEp, startPositionMs, introSec)
                         val playableList = window.mapNotNull { it.toMediaItemOrNull(folderId, includeUri = true) }
                         if (playableList.isNotEmpty()) {
                             return@future MediaSession.MediaItemsWithStartPosition(
@@ -328,8 +428,8 @@ class PodcastMediaLibraryService : MediaLibraryService() {
                     val ep = repository.getEpisodeWithPodcastOnce(episodeId)
                     val item = ep?.toMediaItemOrNull(folderId, includeUri = true)
                     if (ep != null && item != null) {
-                        val resumePos = ep.playbackPositionMs.takeIf { it > 0L }
-                            ?: if (startPositionMs == C.TIME_UNSET) 0L else startPositionMs
+                        val introSec = repository.getPodcastOnce(ep.podcastId)?.introSkipSeconds ?: 0
+                        val resumePos = resolveStartPositionMs(ep, startPositionMs, introSec)
                         return@future MediaSession.MediaItemsWithStartPosition(
                             listOf(item),
                             0,
@@ -341,15 +441,25 @@ class PodcastMediaLibraryService : MediaLibraryService() {
 
             val safeStart = startIndex.coerceIn(0, (mediaItems.size - 1).coerceAtLeast(0))
             val windowed = mediaItems.drop(safeStart).take(MAX_IPC_QUEUE_SIZE)
+            var firstEpisode: EpisodeWithPodcast? = null
             val resolved = windowed.mapNotNull { item ->
                 val epId = MediaIds.parseEpisodeId(item.mediaId) ?: return@mapNotNull item
                 val folderId = MediaIds.parseEpisodeFolderId(item.mediaId)
-                repository.getEpisodeWithPodcastOnce(epId)?.toMediaItemOrNull(folderId, includeUri = true)
+                val ep = repository.getEpisodeWithPodcastOnce(epId)
+                if (ep != null && firstEpisode == null) {
+                    firstEpisode = ep
+                }
+                ep?.toMediaItemOrNull(folderId, includeUri = true)
             }
+            val startPos = firstEpisode?.let { ep ->
+                val introSec = repository.getPodcastOnce(ep.podcastId)?.introSkipSeconds ?: 0
+                resolveStartPositionMs(ep, startPositionMs, introSec)
+            } ?: if (startPositionMs == C.TIME_UNSET) 0L else startPositionMs
+
             MediaSession.MediaItemsWithStartPosition(
                 resolved,
                 0,
-                if (startPositionMs == C.TIME_UNSET) 0L else startPositionMs,
+                startPos,
             )
         }
 
@@ -359,29 +469,38 @@ class PodcastMediaLibraryService : MediaLibraryService() {
             customCommand: SessionCommand,
             args: Bundle,
         ): ListenableFuture<SessionResult> = serviceScope.future {
-            if (customCommand.customAction == PlaybackCommands.ACTION_MARK_LISTENED_REMOVE) {
-                val explicitMediaId = args.getString(MediaConstants.EXTRA_KEY_MEDIA_ID)
-                val targetEpisodeId = when {
-                    args.containsKey(PlaybackCommands.EXTRA_EPISODE_ID) ->
-                        args.getLong(PlaybackCommands.EXTRA_EPISODE_ID).takeIf { it > 0L }
-                    explicitMediaId != null -> MediaIds.parseEpisodeId(explicitMediaId)
-                    else -> player.currentMediaItem?.mediaId?.let(MediaIds::parseEpisodeId)
-                }
-                val targetFolderId = when {
-                    args.containsKey(PlaybackCommands.EXTRA_FOLDER_ID) ->
-                        args.getLong(PlaybackCommands.EXTRA_FOLDER_ID).takeIf { it > 0L }
-                    explicitMediaId != null -> MediaIds.parseEpisodeFolderId(explicitMediaId)
-                    else -> player.currentMediaItem?.mediaId?.let(MediaIds::parseEpisodeFolderId)
-                }
-
-                if (targetEpisodeId != null) {
-                    handleMarkListenedAndAdvance(targetEpisodeId, targetFolderId)
+            when (customCommand.customAction) {
+                PlaybackCommands.ACTION_SKIP_BACK -> {
+                    player.seekBack()
                     SessionResult(SessionResult.RESULT_SUCCESS)
-                } else {
-                    SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE)
                 }
-            } else {
-                SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED)
+                PlaybackCommands.ACTION_SKIP_FORWARD -> {
+                    player.seekForward()
+                    SessionResult(SessionResult.RESULT_SUCCESS)
+                }
+                PlaybackCommands.ACTION_MARK_LISTENED_REMOVE -> {
+                    val explicitMediaId = args.getString(MediaConstants.EXTRA_KEY_MEDIA_ID)
+                    val targetEpisodeId = when {
+                        args.containsKey(PlaybackCommands.EXTRA_EPISODE_ID) ->
+                            args.getLong(PlaybackCommands.EXTRA_EPISODE_ID).takeIf { it > 0L }
+                        explicitMediaId != null -> MediaIds.parseEpisodeId(explicitMediaId)
+                        else -> exoPlayer.currentMediaItem?.mediaId?.let(MediaIds::parseEpisodeId)
+                    }
+                    val targetFolderId = when {
+                        args.containsKey(PlaybackCommands.EXTRA_FOLDER_ID) ->
+                            args.getLong(PlaybackCommands.EXTRA_FOLDER_ID).takeIf { it > 0L }
+                        explicitMediaId != null -> MediaIds.parseEpisodeFolderId(explicitMediaId)
+                        else -> exoPlayer.currentMediaItem?.mediaId?.let(MediaIds::parseEpisodeFolderId)
+                    }
+
+                    if (targetEpisodeId != null) {
+                        handleMarkListenedAndAdvance(targetEpisodeId, targetFolderId)
+                        SessionResult(SessionResult.RESULT_SUCCESS)
+                    } else {
+                        SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE)
+                    }
+                }
+                else -> SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED)
             }
         }
 
@@ -563,13 +682,29 @@ class PodcastMediaLibraryService : MediaLibraryService() {
         return toMediaItem(folderId, includeUri)
     }
 
+    private fun resolveStartPositionMs(
+        episode: EpisodeWithPodcast,
+        requestedStartMs: Long,
+        introSkipSeconds: Int,
+    ): Long {
+        if (episode.playbackPositionMs > 0L) return episode.playbackPositionMs
+        if (requestedStartMs > 0L && requestedStartMs != C.TIME_UNSET) return requestedStartMs
+        if (introSkipSeconds > 0) {
+            val offsetMs = introSkipSeconds * 1000L
+            val tooCloseToEnd = episode.durationMs > 0L && offsetMs >= episode.durationMs - 5_000L
+            if (!tooCloseToEnd) return offsetMs
+        }
+        return 0L
+    }
+
     private fun startPositionPersistenceLoop() {
         positionPersistJob?.cancel()
         positionPersistJob = serviceScope.launch {
             while (isActive) {
                 delay(5_000L)
-                if (mediaLibrarySession != null && player.isPlaying) {
+                if (mediaLibrarySession != null && exoPlayer.isPlaying) {
                     persistCurrentPositionNow(force = false)
+                    runCatching { repository.preferencesRepository.addListenedSeconds(5L) }
                 }
             }
         }
@@ -577,9 +712,9 @@ class PodcastMediaLibraryService : MediaLibraryService() {
 
     private fun persistCurrentPositionNow(force: Boolean = false) {
         if (mediaLibrarySession == null) return
-        val item = runCatching { player.currentMediaItem }.getOrNull() ?: return
+        val item = runCatching { exoPlayer.currentMediaItem }.getOrNull() ?: return
         val episodeId = MediaIds.parseEpisodeId(item.mediaId) ?: return
-        val pos = runCatching { player.currentPosition }.getOrDefault(0L).coerceAtLeast(0L)
+        val pos = runCatching { exoPlayer.currentPosition }.getOrDefault(0L).coerceAtLeast(0L)
         if (!force && episodeId == lastPersistedEpisodeId && kotlin.math.abs(pos - lastPersistedPositionMs) < 2_000L) {
             return
         }

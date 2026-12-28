@@ -150,7 +150,7 @@ class PlaybackController(context: Context) {
         }
     }
 
-    fun seekBack15() {
+    fun seekBack() {
         val controller = mediaController?.takeIf { it.isConnected } ?: return
         runCatching {
             controller.seekBack()
@@ -158,7 +158,7 @@ class PlaybackController(context: Context) {
         }
     }
 
-    fun seekForward30() {
+    fun seekForward() {
         val controller = mediaController?.takeIf { it.isConnected } ?: return
         runCatching {
             controller.seekForward()
