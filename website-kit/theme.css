@@ -1,0 +1,87 @@
+/* Audium Brand Theme — CSS Custom Properties
+ * Fonts:
+ * <link rel="preconnect" href="https://fonts.googleapis.com" />
+ * <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+ * <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+ */
+
+:root {
+  /* Core brand icon colors */
+  --audium-slate: #2f586a;
+  --audium-coral: #f15d51;
+  --audium-cream: #edece8;
+
+  /* Light theme tokens */
+  --color-primary: #2f586a;
+  --color-on-primary: #ffffff;
+  --color-primary-container: #cfe3ec;
+  --color-on-primary-container: #132c37;
+  --color-secondary: #4c6b79;
+  --color-secondary-container: #d5e5ec;
+  --color-on-secondary-container: #142a33;
+  --color-tertiary: #c9453b;
+  --color-tertiary-container: #ffe0dc;
+  --color-on-tertiary-container: #410e0a;
+  --color-bg: #f6f5f1;
+  --color-surface: #f6f5f1;
+  --color-surface-low: #efeeea;
+  --color-surface-container: #e9e8e3;
+  --color-surface-high: #e3e2dc;
+  --color-surface-highest: #dddbd5;
+  --color-text: #182328;
+  --color-text-muted: #49575d;
+  --color-border: #dde2e4;
+  --color-unread: #d94338;
+
+  /* Typography */
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, sans-serif;
+
+  /* Radii */
+  --radius-sm: 14px;
+  --radius-md: 18px;
+  --radius-lg: 24px;
+  --radius-xl: 32px;
+  --radius-pill: 9999px;
+}
+
+[data-theme="dark"] {
+  --color-primary: #86b7cc;
+  --color-on-primary: #0f2b37;
+  --color-primary-container: #254857;
+  --color-on-primary-container: #d2e6ef;
+  --color-secondary: #b2cbd5;
+  --color-secondary-container: #324a55;
+  --color-on-secondary-container: #d5e5ec;
+  --color-tertiary: #f48d84;
+  --color-tertiary-container: #6e2922;
+  --color-on-tertiary-container: #ffdad6;
+  --color-bg: #101a1f;
+  --color-surface: #101a1f;
+  --color-surface-low: #162228;
+  --color-surface-container: #1b282f;
+  --color-surface-high: #24323a;
+  --color-surface-highest: #2e3d46;
+  --color-text: #e5e9eb;
+  --color-text-muted: #bcc7cc;
+  --color-border: #3b4950;
+  --color-unread: #f15d51;
+}
+
+[data-theme="true-black"] {
+  --color-primary: #86b7cc;
+  --color-on-primary: #0f2b37;
+  --color-primary-container: #254857;
+  --color-on-primary-container: #d2e6ef;
+  --color-tertiary: #f48d84;
+  --color-bg: #000000;
+  --color-surface: #000000;
+  --color-surface-low: #0b0b0b;
+  --color-surface-container: #121212;
+  --color-surface-high: #1a1a1a;
+  --color-surface-highest: #232323;
+  --color-text: #e5e9eb;
+  --color-text-muted: #bcc7cc;
+  --color-border: #2a2a2a;
+  --color-unread: #f15d51;
+}

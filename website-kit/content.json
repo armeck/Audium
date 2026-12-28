@@ -1,0 +1,99 @@
+{
+  "appName": "Audium",
+  "tagline": "Podcasts organized your way — from desk to dashboard.",
+  "shortDescription": "A calm, clutter-free Android podcast player built around custom color-coded topic folders, offline listening, and native Android Auto support.",
+  "platform": "Android (minSdk 24, targetSdk 37, Android Auto compatible)",
+  "status": "Beta",
+  "cta": {
+    "primaryLabel": "Join the Android Beta",
+    "primaryHref": "#beta",
+    "secondaryLabel": "Explore Features",
+    "secondaryHref": "#features"
+  },
+  "hero": {
+    "eyebrow": "Built for Android & Android Auto",
+    "headline": "Finally, a podcast player that thinks in folders.",
+    "subheadline": "Group your favorite shows into custom color-coded topics like News, History, or Tech, pick up where you left off with a clean Home feed, and bring every queue straight to your car.",
+    "asset": "assets/audium_hero_banner.jpg"
+  },
+  "highlights": [
+    {
+      "title": "Custom Topic Folders",
+      "description": "Organize shows into color-coded folders with 12 icons, 10 distinct color themes, quick-jump pills, and high-contrast coral-red unread badges. Reorder folders anytime to match your routine."
+    },
+    {
+      "title": "Personalized Home Feed",
+      "description": "Jump straight into Continue Listening, scan the latest unlistened episodes across every show, and shuffle live podcast recommendations tailored to your folders and subscriptions."
+    },
+    {
+      "title": "Android Auto Ready",
+      "description": "Your exact folder order and newest-first queues mirror directly to your car display with a one-tap Mark Listened & Remove control built for effortless driving."
+    },
+    {
+      "title": "Made-to-Order Navigation",
+      "description": "Customize the bottom bar right in Settings—choose which tabs appear (keep 2 to 5) and reorder them however your thumb prefers. Hidden tabs stay one tap away."
+    },
+    {
+      "title": "Material 3 Expressive Playback",
+      "description": "Enjoy tactile spring animations, morphing play/pause controls, artwork breathing, Predictive Back transitions, and a live squiggly playback scrubber that flattens when paused."
+    },
+    {
+      "title": "Light, Dark, True Black & Dynamic",
+      "description": "Switch between Match device, Light, Dark, and pure #000000 OLED True Black. Audium ships with its warm cream, slate, and coral icon palette—plus optional Material You wallpaper colors."
+    },
+    {
+      "title": "Offline Downloads & OPML",
+      "description": "Download episodes for flights and commutes, enable Wi-Fi auto-download globally or per folder, auto-clear played files, and import/export full OPML libraries with folder groupings preserved."
+    },
+    {
+      "title": "Discover & Preview First",
+      "description": "Search the podcast directory or paste any direct RSS URL (including private feeds). Tap any search result to inspect its full description and recent episodes before subscribing."
+    }
+  ],
+  "screens": [
+    { "tab": "Home", "summary": "Continue Listening queue with live squiggly progress, personalized podcast suggestions with Shuffle, and latest unlistened episodes." },
+    { "tab": "Folders", "summary": "Quick-jump colored folder strip, custom topic shelves with coral-red unread badges, drag-free reorder mode, and automatic Unfiled grouping." },
+    { "tab": "Discover", "summary": "Fast directory search with topic pills, live RSS preview sheet before subscribing, direct RSS URL entry, and OPML import." },
+    { "tab": "Shows", "summary": "Switch smoothly between List and adaptive Grid views, see unread counts and colored folder tags at a glance, and long-press to assign folders." },
+    { "tab": "Downloads", "summary": "Dedicated offline storage overview showing active downloads, total size, and one-tap Clear Played cleanup." }
+  ],
+  "privacyAndSpecs": {
+    "accountRequired": false,
+    "trackingOrAds": false,
+    "opmlSupport": "Full import and export preserving folder structure",
+    "androidAuto": "Native Media3 MediaLibraryService integration",
+    "permissionsUsed": [
+      "INTERNET & ACCESS_NETWORK_STATE (fetching RSS feeds and audio)",
+      "FOREGROUND_SERVICE_MEDIA_PLAYBACK (background audio playback)",
+      "POST_NOTIFICATIONS (playback and download notifications on Android 13+)"
+    ],
+    "noBroadStoragePermission": true,
+    "noMicrophoneOrLocation": true
+  },
+  "faq": [
+    {
+      "question": "Do I need an account to use Audium?",
+      "answer": "No. Your subscriptions, custom folders, listening progress, and settings live locally on your device—no login, no cloud lock-in."
+    },
+    {
+      "question": "Can I bring my subscriptions from another podcast app?",
+      "answer": "Yes. Export an OPML file from your current podcast app and import it in Settings or Discover. Audium imports every feed and preserves your folder categories."
+    },
+    {
+      "question": "Does it support private or Patreon RSS feeds?",
+      "answer": "Yes. Tap RSS URL in Discover to paste any direct podcast feed link."
+    },
+    {
+      "question": "How does Android Auto work?",
+      "answer": "Connect your phone to Android Auto and Audium automatically exposes your custom folders in the exact order you arranged them, with newest-first unlistened episodes and one-tap Mark Listened & Remove."
+    },
+    {
+      "question": "Are recommendations powered by tracking or an AI cloud account?",
+      "answer": "No. Suggestions are queried directly from the public podcast directory using keywords from your local folder names and subscribed shows—filtering out feeds you already follow."
+    },
+    {
+      "question": "Does Audium have an OLED True Black mode?",
+      "answer": "Yes. Pick Match device, Light, Dark, or True Black (#000000) in Settings → Appearance, and toggle Material You wallpaper colors on or off anytime."
+    }
+  ]
+}
