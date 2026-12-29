@@ -1,9 +1,11 @@
 package com.example.playback
 
 import android.app.PendingIntent
+import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import androidx.annotation.DrawableRes
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -308,10 +310,17 @@ class PodcastMediaLibraryService : MediaLibraryService() {
                         .setIsBrowsable(true)
                         .setIsPlayable(false)
                         .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                        .setExtras(buildGridBrowsableExtras())
                         .build(),
                 )
                 .build()
-            LibraryResult.ofItem(root, params)
+            val mergedExtras = Bundle(params?.extras ?: Bundle.EMPTY).apply {
+                putAll(buildGridBrowsableExtras())
+            }
+            val rootParams = LibraryParams.Builder()
+                .setExtras(mergedExtras)
+                .build()
+            LibraryResult.ofItem(root, rootParams)
         }
 
         override fun onGetChildren(
@@ -330,39 +339,34 @@ class PodcastMediaLibraryService : MediaLibraryService() {
                 }
                 parentId == MediaIds.SHOWS -> {
                     repository.getAllPodcastsOnce().map { podcast ->
-                        val eps = repository.getPodcastEpisodesOnce(podcast.id)
-                        val unlistened = eps.count { !it.isListened }
-                        MediaItem.Builder()
-                            .setMediaId(MediaIds.show(podcast.id))
-                            .setMediaMetadata(
-                                MediaMetadata.Builder()
-                                    .setTitle(podcast.title)
-                                    .setSubtitle("$unlistened unlistened · ${podcast.author}")
-                                    .setArtist(podcast.author)
-                                    .setArtworkUri(podcast.artworkUrl.takeIf { it.isNotBlank() }?.let(Uri::parse))
-                                    .setIsBrowsable(true)
-                                    .setIsPlayable(false)
-                                    .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS)
-                                    .build(),
-                            )
-                            .build()
+                        podcast.toShowMediaItem(folderId = null)
                     }
                 }
                 MediaIds.parseFolderId(parentId) != null -> {
                     val folderId = MediaIds.parseFolderId(parentId)!!
-                    // Strictly newest-to-oldest unlistened, non-removed episodes in this folder
-                    repository.getFolderEpisodesOnce(folderId)
-                        .map { it.toMediaItem(folderId = folderId) }
+                    // Show subscribed podcasts in this folder as a cover-art grid (matching Pocket Casts)
+                    repository.getPodcastsInFolderOnce(folderId).map { podcast ->
+                        podcast.toShowMediaItem(folderId = folderId)
+                    }
                 }
                 MediaIds.parseShowId(parentId) != null -> {
                     val showId = MediaIds.parseShowId(parentId)!!
+                    val folderId = MediaIds.parseShowFolderId(parentId)
                     repository.getPodcastEpisodesOnce(showId)
                         .filter { !it.isListened }
-                        .map { it.toMediaItem(folderId = null) }
+                        .map { it.toMediaItem(folderId = folderId) }
                 }
                 else -> emptyList()
             }
-            LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
+            val responseExtras = when {
+                parentId == MediaIds.ROOT || parentId == MediaIds.SHOWS || MediaIds.parseFolderId(parentId) != null ->
+                    buildGridBrowsableExtras()
+                else -> buildListPlayableExtras()
+            }
+            val responseParams = LibraryParams.Builder()
+                .setExtras(responseExtras)
+                .build()
+            LibraryResult.ofItemList(ImmutableList.copyOf(items), responseParams)
         }
 
         override fun onGetItem(
@@ -371,11 +375,26 @@ class PodcastMediaLibraryService : MediaLibraryService() {
             mediaId: String,
         ): ListenableFuture<LibraryResult<MediaItem>> = serviceScope.future {
             val episodeId = MediaIds.parseEpisodeId(mediaId)
-            val folderId = MediaIds.parseEpisodeFolderId(mediaId)
+            val episodeFolderId = MediaIds.parseEpisodeFolderId(mediaId)
             if (episodeId != null) {
                 val ep = repository.getEpisodeWithPodcastOnce(episodeId)
                 if (ep != null) {
-                    return@future LibraryResult.ofItem(ep.toMediaItem(folderId), null)
+                    return@future LibraryResult.ofItem(ep.toMediaItem(episodeFolderId), null)
+                }
+            }
+            val showId = MediaIds.parseShowId(mediaId)
+            if (showId != null) {
+                val showFolderId = MediaIds.parseShowFolderId(mediaId)
+                val podcast = repository.getPodcastOnce(showId)
+                if (podcast != null) {
+                    return@future LibraryResult.ofItem(podcast.toShowMediaItem(showFolderId), null)
+                }
+            }
+            val folderId = MediaIds.parseFolderId(mediaId)
+            if (folderId != null) {
+                val folder = repository.getFolderOnce(folderId)
+                if (folder != null) {
+                    return@future LibraryResult.ofItem(buildFolderTabItem(folder), null)
                 }
             }
             LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
@@ -557,39 +576,32 @@ class PodcastMediaLibraryService : MediaLibraryService() {
 
     private suspend fun buildRootItems(): List<MediaItem> {
         val result = mutableListOf<MediaItem>()
+
+        // Tab 1: Podcasts — full cover-art grid of all subscribed shows (matches Pocket Casts layout)
+        result.add(
+            MediaItem.Builder()
+                .setMediaId(MediaIds.SHOWS)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(getString(R.string.auto_all_shows_title))
+                        .setSubtitle(getString(R.string.auto_all_shows_subtitle))
+                        .setArtworkUri(drawableResourceUri(R.drawable.ic_auto_podcasts))
+                        .setIsBrowsable(true)
+                        .setIsPlayable(false)
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS)
+                        .setExtras(buildGridBrowsableExtras())
+                        .build(),
+                )
+                .build(),
+        )
+
+        // Tabs 2..N: User's custom folders with transparent monochrome icons (prevents white squares on AA)
         val folders = repository.getAllFoldersOnce()
-        val folderIconUri = Uri.parse("android.resource://$packageName/${R.drawable.ic_auto_folder}")
-
         for (folder in folders) {
-            val episodes = repository.getFolderEpisodesOnce(folder.id)
-            val count = episodes.size
-            val subtitle = when (count) {
-                0 -> "All caught up"
-                1 -> "1 unlistened episode"
-                else -> "$count unlistened episodes"
-            }
-            val artworkUri = episodes.firstOrNull { it.resolvedArtworkUrl.isNotBlank() }
-                ?.resolvedArtworkUrl
-                ?.let(Uri::parse)
-                ?: folderIconUri
-
-            result.add(
-                MediaItem.Builder()
-                    .setMediaId(MediaIds.folder(folder.id))
-                    .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle(folder.name)
-                            .setSubtitle(subtitle)
-                            .setArtworkUri(artworkUri)
-                            .setIsBrowsable(true)
-                            .setIsPlayable(false)
-                            .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
-                            .build(),
-                    )
-                    .build(),
-            )
+            result.add(buildFolderTabItem(folder))
         }
 
+        // Last tab: Offline downloads list
         val downloadedCount = repository.getDownloadedUnlistenedEpisodesOnce().size
         result.add(
             MediaItem.Builder()
@@ -598,30 +610,103 @@ class PodcastMediaLibraryService : MediaLibraryService() {
                     MediaMetadata.Builder()
                         .setTitle(getString(R.string.auto_downloads_title))
                         .setSubtitle("$downloadedCount offline episodes")
+                        .setArtworkUri(drawableResourceUri(R.drawable.ic_auto_downloads))
                         .setIsBrowsable(true)
                         .setIsPlayable(false)
                         .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
-                        .build(),
-                )
-                .build(),
-        )
-
-        result.add(
-            MediaItem.Builder()
-                .setMediaId(MediaIds.SHOWS)
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(getString(R.string.auto_all_shows_title))
-                        .setSubtitle(getString(R.string.auto_all_shows_subtitle))
-                        .setIsBrowsable(true)
-                        .setIsPlayable(false)
-                        .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS)
+                        .setExtras(buildListPlayableExtras())
                         .build(),
                 )
                 .build(),
         )
 
         return result
+    }
+
+    private suspend fun buildFolderTabItem(folder: com.example.data.local.FolderEntity): MediaItem {
+        val showCount = repository.getPodcastsInFolderOnce(folder.id).size
+        val subtitle = when (showCount) {
+            0 -> "No shows yet"
+            1 -> "1 show"
+            else -> "$showCount shows"
+        }
+        return MediaItem.Builder()
+            .setMediaId(MediaIds.folder(folder.id))
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(folder.name)
+                    .setSubtitle(subtitle)
+                    .setArtworkUri(drawableResourceUri(folderAutoIconRes(folder.iconKey)))
+                    .setIsBrowsable(true)
+                    .setIsPlayable(false)
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS)
+                    .setExtras(buildGridBrowsableExtras())
+                    .build(),
+            )
+            .build()
+    }
+
+    private suspend fun com.example.data.local.PodcastEntity.toShowMediaItem(
+        folderId: Long?,
+    ): MediaItem {
+        val eps = repository.getPodcastEpisodesOnce(id)
+        val unlistened = eps.count { !it.isListened }
+        val subtitle = when (unlistened) {
+            0 -> "All caught up"
+            1 -> "1 new episode"
+            else -> "$unlistened new episodes"
+        }
+        return MediaItem.Builder()
+            .setMediaId(MediaIds.show(id, folderId))
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setSubtitle(subtitle)
+                    .setArtist(author)
+                    .setArtworkUri(artworkUrl.takeIf { it.isNotBlank() }?.let(Uri::parse))
+                    .setIsBrowsable(true)
+                    .setIsPlayable(false)
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS)
+                    .setExtras(buildListPlayableExtras())
+                    .build(),
+            )
+            .build()
+    }
+
+    private fun buildGridBrowsableExtras(): Bundle = Bundle().apply {
+        putBoolean(EXTRA_CONTENT_STYLE_SUPPORTED, true)
+        putInt(EXTRA_CONTENT_STYLE_BROWSABLE_HINT, CONTENT_STYLE_GRID_ITEM_HINT_VALUE)
+        putInt(EXTRA_CONTENT_STYLE_PLAYABLE_HINT, CONTENT_STYLE_LIST_ITEM_HINT_VALUE)
+    }
+
+    private fun buildListPlayableExtras(): Bundle = Bundle().apply {
+        putBoolean(EXTRA_CONTENT_STYLE_SUPPORTED, true)
+        putInt(EXTRA_CONTENT_STYLE_BROWSABLE_HINT, CONTENT_STYLE_LIST_ITEM_HINT_VALUE)
+        putInt(EXTRA_CONTENT_STYLE_PLAYABLE_HINT, CONTENT_STYLE_LIST_ITEM_HINT_VALUE)
+    }
+
+    private fun drawableResourceUri(@DrawableRes resId: Int): Uri =
+        Uri.Builder()
+            .scheme(ContentResolver.SCHEME_ANDROID_RESOURCE)
+            .authority(resources.getResourcePackageName(resId))
+            .appendPath(resources.getResourceTypeName(resId))
+            .appendPath(resources.getResourceEntryName(resId))
+            .build()
+
+    @DrawableRes
+    private fun folderAutoIconRes(iconKey: String): Int = when (iconKey.lowercase(Locale.ROOT)) {
+        "news" -> R.drawable.ic_auto_news
+        "history" -> R.drawable.ic_auto_history
+        "sports" -> R.drawable.ic_auto_sports
+        "tech" -> R.drawable.ic_auto_tech
+        "science" -> R.drawable.ic_auto_science
+        "comedy" -> R.drawable.ic_auto_comedy
+        "music" -> R.drawable.ic_auto_music
+        "business" -> R.drawable.ic_auto_business
+        "travel" -> R.drawable.ic_auto_travel
+        "books" -> R.drawable.ic_auto_books
+        "health" -> R.drawable.ic_auto_health
+        else -> R.drawable.ic_auto_folder
     }
 
     private fun EpisodeWithPodcast.toMediaItem(
@@ -732,5 +817,10 @@ class PodcastMediaLibraryService : MediaLibraryService() {
 
     companion object {
         private const val MAX_IPC_QUEUE_SIZE = 20
+        private const val EXTRA_CONTENT_STYLE_SUPPORTED = "android.media.browse.CONTENT_STYLE_SUPPORTED"
+        private const val EXTRA_CONTENT_STYLE_BROWSABLE_HINT = "android.media.browse.CONTENT_STYLE_BROWSABLE_HINT"
+        private const val EXTRA_CONTENT_STYLE_PLAYABLE_HINT = "android.media.browse.CONTENT_STYLE_PLAYABLE_HINT"
+        private const val CONTENT_STYLE_LIST_ITEM_HINT_VALUE = 1
+        private const val CONTENT_STYLE_GRID_ITEM_HINT_VALUE = 2
     }
 }

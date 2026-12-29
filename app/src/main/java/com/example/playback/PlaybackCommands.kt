@@ -9,7 +9,14 @@ object MediaIds {
     private const val EPISODE_PREFIX = "episode:"
 
     fun folder(folderId: Long): String = "$FOLDER_PREFIX$folderId"
-    fun show(podcastId: Long): String = "$SHOW_PREFIX$podcastId"
+
+    fun show(podcastId: Long, folderId: Long? = null): String {
+        return if (folderId != null && folderId > 0L) {
+            "$SHOW_PREFIX$podcastId:f:$folderId"
+        } else {
+            "$SHOW_PREFIX$podcastId"
+        }
+    }
 
     /**
      * Encodes episodeId and optional source folder context so Android Auto & phone
@@ -26,8 +33,16 @@ object MediaIds {
     fun parseFolderId(mediaId: String): Long? =
         mediaId.removePrefix(FOLDER_PREFIX).takeIf { mediaId.startsWith(FOLDER_PREFIX) }?.toLongOrNull()
 
-    fun parseShowId(mediaId: String): Long? =
-        mediaId.removePrefix(SHOW_PREFIX).takeIf { mediaId.startsWith(SHOW_PREFIX) }?.toLongOrNull()
+    fun parseShowId(mediaId: String): Long? {
+        if (!mediaId.startsWith(SHOW_PREFIX)) return null
+        val rest = mediaId.removePrefix(SHOW_PREFIX)
+        return rest.substringBefore(":f:").toLongOrNull()
+    }
+
+    fun parseShowFolderId(mediaId: String): Long? {
+        if (!mediaId.startsWith(SHOW_PREFIX) || !mediaId.contains(":f:")) return null
+        return mediaId.substringAfter(":f:").toLongOrNull()
+    }
 
     fun parseEpisodeId(mediaId: String): Long? {
         if (!mediaId.startsWith(EPISODE_PREFIX)) return null

@@ -70,6 +70,17 @@ interface AudiumDao {
 
     @Query(
         """
+        SELECT p.*
+        FROM podcasts p
+        INNER JOIN folder_podcast_cross_ref fp ON fp.podcastId = p.id
+        WHERE fp.folderId = :folderId
+        ORDER BY p.title COLLATE NOCASE ASC
+        """,
+    )
+    suspend fun getPodcastsInFolderOnce(folderId: Long): List<PodcastEntity>
+
+    @Query(
+        """
         SELECT
             (SELECT COUNT(*) FROM podcasts) AS podcastCount,
             (SELECT COUNT(*) FROM folders) AS folderCount,

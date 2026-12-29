@@ -139,6 +139,9 @@ class PodcastRepository(
 
     suspend fun getAllPodcastsOnce(): List<PodcastEntity> = dao.getAllPodcastsOnce()
 
+    suspend fun getPodcastsInFolderOnce(folderId: Long): List<PodcastEntity> =
+        dao.getPodcastsInFolderOnce(folderId)
+
     suspend fun getPodcastOnce(podcastId: Long): PodcastEntity? = dao.getPodcastOnce(podcastId)
 
     suspend fun updatePodcastIntroSkip(podcastId: Long, seconds: Int) = withContext(Dispatchers.IO) {

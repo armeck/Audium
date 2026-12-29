@@ -31,8 +31,8 @@
     <string name="auto_root_title">Audium</string>
     <string name="auto_downloads_title">Downloads</string>
     <string name="auto_downloads_subtitle">Offline-ready episodes</string>
-    <string name="auto_all_shows_title">All Shows</string>
-    <string name="auto_all_shows_subtitle">Browse by podcast</string>
+    <string name="auto_all_shows_title">Podcasts</string>
+    <string name="auto_all_shows_subtitle">Your subscribed shows</string>
     <string name="notification_channel_playback">Playback</string>
     <string name="notification_channel_downloads">Offline Downloads</string>
     <string name="empty_folders_title">Organize your listening</string>
