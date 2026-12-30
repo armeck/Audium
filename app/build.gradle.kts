@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.audium.qtxvmk"
     minSdk = 24
     targetSdk = 37
-    versionCode = providers.gradleProperty("ciVersionCode").orNull?.toIntOrNull() ?: 6
-    versionName = providers.gradleProperty("ciVersionName").orNull?.takeIf { it.isNotBlank() } ?: "0.1.0-alpha"
+    versionCode = providers.gradleProperty("ciVersionCode").orNull?.toIntOrNull() ?: 7
+    versionName = providers.gradleProperty("ciVersionName").orNull?.takeIf { it.isNotBlank() } ?: "7.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
