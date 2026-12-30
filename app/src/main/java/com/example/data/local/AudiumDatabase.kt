@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FolderEpisodeExclusionEntity::class,
     ],
     version = 3,
-    exportSchema = false,
+    exportSchema = true,
 )
 abstract class AudiumDatabase : RoomDatabase() {
     abstract fun audiumDao(): AudiumDao

@@ -53,5 +53,7 @@
     <string name="settings_about_source_value">github.com/armeck/Audium</string>
     <string name="settings_about_issues_title">Report an issue</string>
     <string name="settings_about_issues_value">Open GitHub Issues</string>
+    <string name="settings_about_privacy_title">Privacy policy</string>
+    <string name="settings_about_privacy_value">How Audium handles your data</string>
     <string name="settings_about_open_link">Open link</string>
 </resources>

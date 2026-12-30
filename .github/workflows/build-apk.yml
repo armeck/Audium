@@ -104,11 +104,17 @@ jobs:
           ls -la "${SDK_ROOT}/platforms" || true
 
       - name: Prepare debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -f debug.keystore.base64 ]; then
+          if [ -n "${DEBUG_KEYSTORE_BASE64}" ]; then
+            printf '%s' "${DEBUG_KEYSTORE_BASE64}" | tr -d '[:space:]' | base64 -d > debug.keystore
+            echo "Decoded debug.keystore from DEBUG_KEYSTORE_BASE64 secret"
+          elif [ -f debug.keystore.base64 ]; then
             tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
             echo "Decoded debug.keystore from debug.keystore.base64"
           elif [ ! -f debug.keystore ]; then
+            echo "::warning::No DEBUG_KEYSTORE_BASE64 secret or debug.keystore.base64 found. Generating a temporary key — users will have to uninstall before installing the next build."
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \

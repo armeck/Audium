@@ -683,6 +683,36 @@ class PodcastRepository(
         }
     }
 
+    suspend fun reconcileMissingDownloads(): Int = withContext(Dispatchers.IO) {
+        val downloaded = dao.getDownloadedEpisodesOnce()
+        var resetCount = 0
+        val affectedTargets = mutableSetOf<String>()
+        for (episode in downloaded) {
+            val path = episode.localFilePath
+            val fileExists = !path.isNullOrBlank() && runCatching { File(path).exists() }.getOrDefault(false)
+            if (!fileExists) {
+                dao.updateDownloadState(
+                    episodeId = episode.id,
+                    status = DownloadStatus.NOT_DOWNLOADED.name,
+                    progress = 0,
+                    localFilePath = null,
+                    fileSizeBytes = 0L,
+                )
+                affectedTargets.add(MediaIds.show(episode.podcastId))
+                dao.getFolderIdsForPodcastOnce(episode.podcastId).forEach {
+                    affectedTargets.add(MediaIds.folder(it))
+                }
+                resetCount++
+            }
+        }
+        if (resetCount > 0) {
+            affectedTargets.add(MediaIds.ROOT)
+            affectedTargets.add(MediaIds.DOWNLOADS)
+            notifyLibraryChange(*affectedTargets.toTypedArray())
+        }
+        resetCount
+    }
+
     private fun deleteLocalAudioFile(path: String?) {
         if (path.isNullOrBlank()) return
         runCatching {

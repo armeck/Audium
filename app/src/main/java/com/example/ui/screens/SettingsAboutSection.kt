@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Podcasts
+import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -40,6 +41,7 @@ import com.example.R
 private const val REPO_URL = "https://github.com/armeck/Audium"
 private const val LICENSE_URL = "https://github.com/armeck/Audium/blob/main/LICENSE"
 private const val ISSUES_URL = "https://github.com/armeck/Audium/issues"
+private const val PRIVACY_URL = "https://github.com/armeck/Audium/blob/main/PRIVACY_POLICY.md"
 
 @Composable
 fun SettingsAboutCard(
@@ -136,6 +138,13 @@ fun SettingsAboutCard(
                 subtitle = stringResource(R.string.settings_about_issues_value),
                 testTag = "settings_about_issues_row",
                 onClick = { openUrl(ISSUES_URL) },
+            )
+            AboutLinkRow(
+                icon = Icons.Filled.PrivacyTip,
+                title = stringResource(R.string.settings_about_privacy_title),
+                subtitle = stringResource(R.string.settings_about_privacy_value),
+                testTag = "settings_about_privacy_row",
+                onClick = { openUrl(PRIVACY_URL) },
             )
         }
     }

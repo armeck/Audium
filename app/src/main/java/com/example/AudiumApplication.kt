@@ -19,6 +19,10 @@ import com.example.workers.FeedRefreshWorker
 import com.squareup.moshi.Moshi
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import retrofit2.converter.moshi.MoshiConverterFactory
 import java.util.concurrent.TimeUnit
 
@@ -35,6 +39,8 @@ class AudiumApplication : Application() {
 
     lateinit var playbackController: PlaybackController
         private set
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
@@ -67,6 +73,9 @@ class AudiumApplication : Application() {
         playbackController = PlaybackController(this, repository)
         createNotificationChannels()
         schedulePeriodicFeedRefresh()
+        appScope.launch {
+            runCatching { repository.reconcileMissingDownloads() }
+        }
     }
 
     private fun createNotificationChannels() {

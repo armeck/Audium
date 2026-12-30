@@ -315,6 +315,9 @@ interface AudiumDao {
     @Query("SELECT * FROM episodes WHERE id = :episodeId LIMIT 1")
     suspend fun getEpisodeOnce(episodeId: Long): EpisodeEntity?
 
+    @Query("SELECT * FROM episodes WHERE downloadStatus = 'DOWNLOADED'")
+    suspend fun getDownloadedEpisodesOnce(): List<EpisodeEntity>
+
     @Query("SELECT * FROM episodes WHERE downloadStatus = 'DOWNLOADED' AND isListened = 1")
     suspend fun getListenedDownloadedEpisodesOnce(): List<EpisodeEntity>
 
