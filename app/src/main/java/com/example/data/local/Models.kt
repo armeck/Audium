@@ -114,6 +114,7 @@ data class AudiumPreferences(
     val defaultPlaybackSpeed: Float = 1.0f,
     val keepScreenAwakeInPlayer: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val useTrueBlackInDarkMode: Boolean = false,
     val useDynamicColor: Boolean = false,
     val showsGridView: Boolean = false,
     val navTabOrder: List<NavTab> = NavTab.DEFAULT_ORDER,

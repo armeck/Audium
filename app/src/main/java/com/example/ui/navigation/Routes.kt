@@ -9,7 +9,9 @@ object Routes {
     const val SHOW_DETAIL = "show/{podcastId}"
     const val DOWNLOADS = "downloads"
     const val SETTINGS = "settings"
+    const val SETTINGS_SECTION = "settings/{section}"
 
     fun folderDetail(folderId: Long): String = "folder/$folderId"
     fun showDetail(podcastId: Long): String = "show/$podcastId"
+    fun settingsSection(sectionKey: String): String = "settings/$sectionKey"
 }

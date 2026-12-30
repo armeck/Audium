@@ -524,6 +524,10 @@ class AudiumViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { repository.preferencesRepository.setThemeMode(mode) }
     }
 
+    fun setUseTrueBlackInDarkMode(enabled: Boolean) {
+        viewModelScope.launch { repository.preferencesRepository.setUseTrueBlackInDarkMode(enabled) }
+    }
+
     fun setUseDynamicColor(enabled: Boolean) {
         viewModelScope.launch { repository.preferencesRepository.setUseDynamicColor(enabled) }
     }

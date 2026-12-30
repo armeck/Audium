@@ -235,7 +235,7 @@ private fun StatTile(
     }
 }
 
-private fun formatListeningTime(totalSeconds: Long): String {
+internal fun formatListeningTime(totalSeconds: Long): String {
     if (totalSeconds <= 0L) return "0m"
     if (totalSeconds < 60L) return "< 1m"
     val totalMinutes = totalSeconds / 60L

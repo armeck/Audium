@@ -26,6 +26,7 @@ class PreferencesRepository(private val context: Context) {
         val DEFAULT_SPEED = floatPreferencesKey("default_playback_speed")
         val KEEP_SCREEN_AWAKE = booleanPreferencesKey("keep_screen_awake")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val USE_TRUE_BLACK_IN_DARK = booleanPreferencesKey("use_true_black_in_dark_mode")
         val USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
         val SHOWS_GRID_VIEW = booleanPreferencesKey("shows_grid_view")
         val NAV_TAB_ORDER = stringPreferencesKey("nav_tab_order")
@@ -48,6 +49,7 @@ class PreferencesRepository(private val context: Context) {
             defaultPlaybackSpeed = prefs[Keys.DEFAULT_SPEED] ?: 1.0f,
             keepScreenAwakeInPlayer = prefs[Keys.KEEP_SCREEN_AWAKE] ?: false,
             themeMode = themeMode,
+            useTrueBlackInDarkMode = prefs[Keys.USE_TRUE_BLACK_IN_DARK] ?: false,
             useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: false,
             showsGridView = prefs[Keys.SHOWS_GRID_VIEW] ?: false,
             navTabOrder = NavTab.parseOrder(prefs[Keys.NAV_TAB_ORDER]),
@@ -79,6 +81,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.audiumDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setUseTrueBlackInDarkMode(enabled: Boolean) {
+        context.audiumDataStore.edit { it[Keys.USE_TRUE_BLACK_IN_DARK] = enabled }
     }
 
     suspend fun setUseDynamicColor(enabled: Boolean) {

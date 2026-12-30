@@ -62,6 +62,7 @@ import com.example.ui.components.BundledIllustration
 import com.example.ui.components.EpisodeCardRow
 import com.example.ui.components.PodcastArtwork
 import com.example.ui.components.SquigglyProgressBar
+import com.example.ui.components.adjustDurationForSpeed
 import com.example.ui.components.formatDurationLabel
 import com.example.ui.viewmodel.PodcastPreviewState
 import com.example.ui.viewmodel.RecommendationsUiState
@@ -236,6 +237,8 @@ fun HomeScreen(
                                         episode = episode,
                                         isActive = isActive,
                                         isPlaying = isActive && playbackState.isPlaying,
+                                        activePositionMs = if (isActive) playbackState.positionMs else null,
+                                        playbackSpeed = playbackState.playbackSpeed,
                                         onPlayClick = { onPlayEpisode(episode, continueListening) },
                                     )
                                 }
@@ -388,6 +391,8 @@ fun HomeScreen(
                             isActive = isActive,
                             isPlaying = isActive && playbackState.isPlaying,
                             showMarkListenedRemove = true,
+                            activePositionMs = if (isActive) playbackState.positionMs else null,
+                            playbackSpeed = playbackState.playbackSpeed,
                             onPlayClick = { onPlayEpisode(episode, latestEpisodes) },
                             onDownloadClick = { onDownloadEpisode(episode.id) },
                             onCancelDownloadClick = { onCancelDownload(episode.id) },
@@ -431,15 +436,23 @@ private fun ContinueListeningCard(
     episode: EpisodeWithPodcast,
     isActive: Boolean,
     isPlaying: Boolean,
+    activePositionMs: Long?,
+    playbackSpeed: Float,
     onPlayClick: () -> Unit,
 ) {
+    val effectivePos = if (isActive && activePositionMs != null) {
+        activePositionMs.coerceAtLeast(0L)
+    } else {
+        episode.playbackPositionMs.coerceAtLeast(0L)
+    }
     val progress = if (episode.durationMs > 0L) {
-        (episode.playbackPositionMs.toFloat() / episode.durationMs.toFloat()).coerceIn(0.03f, 1f)
+        (effectivePos.toFloat() / episode.durationMs.toFloat()).coerceIn(0.03f, 1f)
     } else {
         0.05f
     }
-    val remaining = if (episode.durationMs > episode.playbackPositionMs) {
-        "${formatDurationLabel(episode.durationMs - episode.playbackPositionMs)} left"
+    val remaining = if (episode.durationMs > effectivePos) {
+        val adjustedLeft = adjustDurationForSpeed(episode.durationMs - effectivePos, playbackSpeed)
+        "${formatDurationLabel(adjustedLeft)} left"
     } else {
         "In progress"
     }

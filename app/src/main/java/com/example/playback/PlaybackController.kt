@@ -65,7 +65,10 @@ class PlaybackController(context: Context) {
     }
 
     fun connect() {
-        if (mediaController?.isConnected == true) return
+        if (mediaController?.isConnected == true) {
+            if (progressJob?.isActive != true) startProgressTicker()
+            return
+        }
         if (controllerFuture != null) return
 
         val token = SessionToken(
@@ -153,24 +156,32 @@ class PlaybackController(context: Context) {
     fun seekBack() {
         val controller = mediaController?.takeIf { it.isConnected } ?: return
         runCatching {
+            val target = (controller.currentPosition - controller.seekBackIncrement).coerceAtLeast(0L)
             controller.seekBack()
-            syncFromPlayer(controller)
+            _state.update { it.copy(positionMs = target) }
+            if (progressJob?.isActive != true) startProgressTicker()
         }
     }
 
     fun seekForward() {
         val controller = mediaController?.takeIf { it.isConnected } ?: return
         runCatching {
+            val dur = controller.duration.takeIf { it > 0L } ?: _state.value.durationMs
+            val rawTarget = controller.currentPosition + controller.seekForwardIncrement
+            val target = if (dur > 0L) rawTarget.coerceAtMost(dur) else rawTarget
             controller.seekForward()
-            syncFromPlayer(controller)
+            _state.update { it.copy(positionMs = target) }
+            if (progressJob?.isActive != true) startProgressTicker()
         }
     }
 
     fun seekTo(positionMs: Long) {
         val controller = mediaController?.takeIf { it.isConnected } ?: return
         runCatching {
-            controller.seekTo(positionMs.coerceAtLeast(0L))
-            syncFromPlayer(controller)
+            val clamped = positionMs.coerceAtLeast(0L)
+            controller.seekTo(clamped)
+            _state.update { it.copy(positionMs = clamped) }
+            if (progressJob?.isActive != true) startProgressTicker()
         }
     }
 
@@ -208,17 +219,24 @@ class PlaybackController(context: Context) {
         progressJob = scope.launch {
             while (isActive) {
                 val controller = mediaController
-                if (controller != null && controller.isConnected && controller.isPlaying) {
+                if (controller != null && controller.isConnected &&
+                    (controller.isPlaying || controller.playWhenReady)
+                ) {
                     runCatching {
-                        _state.update {
-                            it.copy(
-                                positionMs = controller.currentPosition.coerceAtLeast(0L),
-                                durationMs = controller.duration.takeIf { d -> d > 0L } ?: it.durationMs,
+                        val livePos = controller.currentPosition.coerceAtLeast(0L)
+                        val liveDur = controller.duration.takeIf { d -> d > 0L }
+                        _state.update { prev ->
+                            prev.copy(
+                                positionMs = livePos,
+                                durationMs = liveDur ?: prev.durationMs,
+                                isPlaying = controller.isPlaying,
+                                isBuffering = controller.playbackState == Player.STATE_BUFFERING,
+                                playbackSpeed = controller.playbackParameters.speed,
                             )
                         }
                     }
                 }
-                delay(500L)
+                delay(250L)
             }
         }
     }
@@ -229,8 +247,10 @@ class PlaybackController(context: Context) {
             val metadata = item?.mediaMetadata
             val episodeId = item?.mediaId?.let(MediaIds::parseEpisodeId)
             val folderId = item?.mediaId?.let(MediaIds::parseEpisodeFolderId)
-            _state.update {
-                it.copy(
+            val reportedDuration = player.duration.takeIf { d -> d > 0L }
+            _state.update { prev ->
+                val sameEpisode = prev.activeEpisodeId != null && prev.activeEpisodeId == episodeId
+                prev.copy(
                     activeEpisodeId = episodeId,
                     activeFolderId = folderId,
                     title = metadata?.title?.toString().orEmpty(),
@@ -239,7 +259,8 @@ class PlaybackController(context: Context) {
                     isPlaying = player.isPlaying,
                     isBuffering = player.playbackState == Player.STATE_BUFFERING,
                     positionMs = player.currentPosition.coerceAtLeast(0L),
-                    durationMs = player.duration.takeIf { d -> d > 0L } ?: 0L,
+                    // Preserve known duration while ExoPlayer briefly reports TIME_UNSET during seek/buffering
+                    durationMs = reportedDuration ?: if (sameEpisode) prev.durationMs else 0L,
                     playbackSpeed = player.playbackParameters.speed,
                     hasNext = player.hasNextMediaItem(),
                 )

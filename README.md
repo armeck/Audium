@@ -46,13 +46,19 @@
 
 ---
 
-## Downloading an APK (GitHub Actions)
+## Downloading an APK
 
-Every push to `main` or `master` (or a manual run) builds an installable APK automatically via [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml):
+### Latest Release (Recommended)
+1. Go to the [**Releases**](https://github.com/armeck/Audium/releases/latest) page in this repository.
+2. Download **`audium-v<version>.apk`** directly under **Assets** (no GitHub account or unzipping needed).
+3. Install the `.apk` on your Android device (allowing **Install unknown apps** when prompted).
 
-1. Open the **Actions** tab in this repository and select the latest **Build APK** run.
-2. Scroll to **Artifacts** and download **`audium-v<versionName>-b<versionCode>`**.
-3. Extract the zip and install the `.apk` file on your Android device (allowing **Install unknown apps** when prompted).
+### Development Builds (Latest Commit)
+Every push to `main` or `master` (or a manual run) also builds a preview APK via [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml):
+
+1. Open the **Actions** tab and select the latest **Build APK** run.
+2. Under **Artifacts**, download **`audium-dev-<run>-<sha>`**.
+3. Extract the zip and install the `.apk` file on your Android device.
 
 ---
 
@@ -116,9 +122,19 @@ app/src/main/java/com/example/
 
 ---
 
-## Versioning Convention
+## Versioning & Releases
 
-APK artifacts follow the format `audium-v<versionName>-b<versionCode>.apk`, pulled automatically from `app/build.gradle.kts` (`versionName` and `versionCode`). Increment `versionCode` for every distributed build so Android installs updates cleanly over previous versions.
+Audium follows **Semantic Versioning** (`MAJOR.MINOR.PATCH`) driven by Git tags, with a strictly increasing `versionCode` injected automatically by GitHub Actions (`100 + github.run_number`) so updates always install cleanly over older builds:
+
+- **Push to `main` / `master`:** builds a preview artifact named `audium-v<latestTag>-dev.<run>.<sha>.apk` (e.g., `audium-v1.0.0-dev.12.a1b2c3d.apk`).
+- **Push a version tag (e.g., `v1.1.0`):** builds `audium-v1.1.0.apk` and automatically publishes a **GitHub Release** with auto-generated release notes. Pre-release tags containing a hyphen (e.g., `v1.2.0-beta.1`) are automatically marked as pre-releases.
+
+To publish a new release, either create a tag on GitHub (**Releases → Draft a new release → create tag `v1.0.0` → Publish**) or push one from the terminal:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
 
 ---
 

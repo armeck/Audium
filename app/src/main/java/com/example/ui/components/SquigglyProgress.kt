@@ -1,13 +1,7 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -15,9 +9,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.isActive
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -60,20 +59,21 @@ fun SquigglyProgressBar(
         label = "squiggly_bar_amplitude",
     )
 
-    val phase = if (isAnimating) {
-        val transition = rememberInfiniteTransition(label = "squiggly_bar_phase")
-        val value by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1500, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "phase_offset",
-        )
-        value
-    } else {
-        0f
+    var phase by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(isAnimating) {
+        if (!isAnimating) return@LaunchedEffect
+        var lastFrameNanos = 0L
+        val twoPi = (2.0 * PI).toFloat()
+        val speedRadPerSec = twoPi / 1.5f
+        while (isActive) {
+            withFrameNanos { frameNanos ->
+                if (lastFrameNanos != 0L) {
+                    val deltaSec = ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.1f)
+                    phase = (phase + deltaSec * speedRadPerSec) % twoPi
+                }
+                lastFrameNanos = frameNanos
+            }
+        }
     }
 
     val wavePath = remember { Path() }
@@ -175,20 +175,21 @@ fun SquigglySeekBar(
         label = "squiggly_thumb_height",
     )
 
-    val phase = if (animateWave) {
-        val transition = rememberInfiniteTransition(label = "squiggly_seek_phase")
-        val p by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1600, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "seek_phase_offset",
-        )
-        p
-    } else {
-        0f
+    var phase by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(animateWave) {
+        if (!animateWave) return@LaunchedEffect
+        var lastFrameNanos = 0L
+        val twoPi = (2.0 * PI).toFloat()
+        val speedRadPerSec = twoPi / 1.6f
+        while (isActive) {
+            withFrameNanos { frameNanos ->
+                if (lastFrameNanos != 0L) {
+                    val deltaSec = ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.1f)
+                    phase = (phase + deltaSec * speedRadPerSec) % twoPi
+                }
+                lastFrameNanos = frameNanos
+            }
+        }
     }
 
     val wavePath = remember { Path() }

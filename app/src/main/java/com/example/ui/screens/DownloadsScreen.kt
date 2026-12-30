@@ -209,6 +209,8 @@ fun DownloadsScreen(
                         isActive = isActive,
                         isPlaying = isActive && playbackState.isPlaying,
                         showMarkListenedRemove = !episode.isListened,
+                        activePositionMs = if (isActive) playbackState.positionMs else null,
+                        playbackSpeed = playbackState.playbackSpeed,
                         onPlayClick = { onPlayEpisode(episode) },
                         onDownloadClick = { onDownloadEpisode(episode.id) },
                         onCancelDownloadClick = { onCancelDownload(episode.id) },

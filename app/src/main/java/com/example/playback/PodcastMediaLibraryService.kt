@@ -277,6 +277,16 @@ class PodcastMediaLibraryService : MediaLibraryService() {
             }
         }
 
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                persistCurrentPositionNow(force = true)
+            }
+        }
+
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
             val episodeId = mediaItem?.mediaId?.let(MediaIds::parseEpisodeId) ?: return

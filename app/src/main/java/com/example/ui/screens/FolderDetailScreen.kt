@@ -236,6 +236,8 @@ fun FolderDetailScreen(
                         episode = episode,
                         isActive = isActive,
                         isPlaying = isActive && playbackState.isPlaying,
+                        activePositionMs = if (isActive) playbackState.positionMs else null,
+                        playbackSpeed = playbackState.playbackSpeed,
                         onPlayClick = { onPlayEpisode(episode) },
                         onDownloadClick = { onDownloadEpisode(episode.id) },
                         onCancelDownloadClick = { onCancelDownload(episode.id) },

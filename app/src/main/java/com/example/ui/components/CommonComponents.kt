@@ -112,6 +112,12 @@ fun formatDurationMs(ms: Long): String {
     }
 }
 
+fun adjustDurationForSpeed(ms: Long, speed: Float): Long {
+    if (ms <= 0L) return 0L
+    val safeSpeed = speed.takeIf { it > 0.1f } ?: 1.0f
+    return (ms / safeSpeed).toLong().coerceAtLeast(0L)
+}
+
 fun formatDurationLabel(ms: Long): String {
     if (ms <= 0L) return ""
     val minutes = (ms / 60_000L).coerceAtLeast(1L)
@@ -210,6 +216,8 @@ fun SwipeableFolderEpisodeRow(
     onCancelDownloadClick: () -> Unit,
     onDeleteDownloadClick: () -> Unit,
     onMarkListenedRemoveClick: () -> Unit,
+    activePositionMs: Long? = null,
+    playbackSpeed: Float = 1.0f,
     modifier: Modifier = Modifier,
 ) {
     val dismissState = rememberSwipeToDismissBoxState()
@@ -272,6 +280,8 @@ fun SwipeableFolderEpisodeRow(
                 onCancelDownloadClick = onCancelDownloadClick,
                 onDeleteDownloadClick = onDeleteDownloadClick,
                 onMarkListenedRemoveClick = onMarkListenedRemoveClick,
+                activePositionMs = activePositionMs,
+                playbackSpeed = playbackSpeed,
             )
         },
     )
@@ -288,6 +298,8 @@ fun EpisodeCardRow(
     onCancelDownloadClick: () -> Unit,
     onDeleteDownloadClick: () -> Unit,
     onMarkListenedRemoveClick: () -> Unit,
+    activePositionMs: Long? = null,
+    playbackSpeed: Float = 1.0f,
     modifier: Modifier = Modifier,
 ) {
     val containerColor by animateColorAsState(
@@ -397,9 +409,14 @@ fun EpisodeCardRow(
                 }
             }
 
-            if ((episode.playbackPositionMs > 0L || isActive) && episode.durationMs > 0L && !episode.isListened) {
+            val effectivePositionMs = if (isActive && activePositionMs != null) {
+                activePositionMs.coerceAtLeast(0L)
+            } else {
+                episode.playbackPositionMs.coerceAtLeast(0L)
+            }
+            if ((effectivePositionMs > 0L || isActive) && episode.durationMs > 0L && !episode.isListened) {
                 Spacer(Modifier.height(10.dp))
-                val progress = (episode.playbackPositionMs.toFloat() / episode.durationMs.toFloat())
+                val progress = (effectivePositionMs.toFloat() / episode.durationMs.toFloat())
                     .coerceIn(0.02f, 1f)
                 if (isActive && isPlaying) {
                     SquigglyProgressBar(
@@ -474,10 +491,14 @@ fun EpisodeCardRow(
                                 },
                                 modifier = Modifier.size(18.dp),
                             )
-                            val dur = if (episode.playbackPositionMs > 0L && episode.durationMs > episode.playbackPositionMs) {
-                                "${formatDurationLabel(episode.durationMs - episode.playbackPositionMs)} left"
+                            val dur = if (effectivePositionMs > 0L && episode.durationMs > effectivePositionMs) {
+                                val adjustedLeft = adjustDurationForSpeed(
+                                    episode.durationMs - effectivePositionMs,
+                                    playbackSpeed,
+                                )
+                                "${formatDurationLabel(adjustedLeft)} left"
                             } else {
-                                formatDurationLabel(episode.durationMs)
+                                formatDurationLabel(adjustDurationForSpeed(episode.durationMs, playbackSpeed))
                             }
                             if (dur.isNotBlank()) {
                                 Spacer(Modifier.width(6.dp))

@@ -185,6 +185,7 @@ fun folderColorSwatch(colorKey: String): FolderColorSwatch {
 @Composable
 fun AudiumTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
+    useTrueBlackInDarkMode: Boolean = false,
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
@@ -198,7 +199,8 @@ fun AudiumTheme(
         else -> LightColorScheme
     }
 
-    val colorScheme = if (themeMode == ThemeMode.TRUE_BLACK) {
+    val applyTrueBlack = themeMode == ThemeMode.TRUE_BLACK || (darkTheme && useTrueBlackInDarkMode)
+    val colorScheme = if (applyTrueBlack) {
         baseColorScheme.copy(
             background = TrueBlackSurface,
             surface = TrueBlackSurface,

@@ -98,7 +98,9 @@ import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.FolderDetailScreen
 import com.example.ui.screens.FoldersScreen
 import com.example.ui.screens.HomeScreen
-import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SettingsHubScreen
+import com.example.ui.screens.SettingsSection
+import com.example.ui.screens.SettingsSectionScreen
 import com.example.ui.screens.ShowDetailScreen
 import com.example.ui.screens.ShowsScreen
 import com.example.ui.theme.AudiumTheme
@@ -187,6 +189,7 @@ class MainActivity : ComponentActivity() {
 
             AudiumTheme(
                 themeMode = preferences.themeMode,
+                useTrueBlackInDarkMode = preferences.useTrueBlackInDarkMode,
                 dynamicColor = preferences.useDynamicColor,
             ) {
                 AudiumApp(activity = this, viewModel = viewModel)
@@ -728,7 +731,28 @@ private fun AudiumApp(
                         }
 
                         composable(Routes.SETTINGS) {
-                            SettingsScreen(
+                            SettingsHubScreen(
+                                preferences = preferences,
+                                libraryStats = libraryStats,
+                                folderSummaries = folderSummaries,
+                                opmlState = opmlState,
+                                bottomPaddingDp = contentBottomPadding,
+                                onBackClick = { navController.popBackStack() },
+                                onSectionClick = { section ->
+                                    navController.navigate(Routes.settingsSection(section.routeKey))
+                                },
+                            )
+                        }
+
+                        composable(
+                            route = Routes.SETTINGS_SECTION,
+                            arguments = listOf(navArgument("section") { type = NavType.StringType }),
+                        ) { entry ->
+                            val section = SettingsSection.fromRouteKey(
+                                entry.arguments?.getString("section"),
+                            ) ?: SettingsSection.APPEARANCE
+                            SettingsSectionScreen(
+                                section = section,
                                 preferences = preferences,
                                 libraryStats = libraryStats,
                                 folderSummaries = folderSummaries,
@@ -743,6 +767,7 @@ private fun AudiumApp(
                                 onAutoPlayNextChange = viewModel::setAutoPlayNextEpisode,
                                 onKeepScreenAwakeChange = viewModel::setKeepScreenAwake,
                                 onThemeModeChange = viewModel::setThemeMode,
+                                onUseTrueBlackInDarkModeChange = viewModel::setUseTrueBlackInDarkMode,
                                 onUseDynamicColorChange = viewModel::setUseDynamicColor,
                                 onMoveNavTabUp = viewModel::moveNavTabUp,
                                 onMoveNavTabDown = viewModel::moveNavTabDown,

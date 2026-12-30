@@ -308,8 +308,20 @@ fun FullPlayerSheet(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                val remainingText = if (totalMs > 0L) {
+                    val remainingRawMs = (totalMs - displayedPos).coerceAtLeast(0L)
+                    val adjustedRemainingMs = adjustDurationForSpeed(remainingRawMs, playbackState.playbackSpeed)
+                    val formatted = formatDurationMs(adjustedRemainingMs).ifBlank { "0:00" }
+                    if (kotlin.math.abs(playbackState.playbackSpeed - 1.0f) >= 0.01f) {
+                        "-$formatted (${playbackState.playbackSpeed}x)"
+                    } else {
+                        "-$formatted"
+                    }
+                } else {
+                    "--:--"
+                }
                 Text(
-                    text = if (totalMs > 0L) formatDurationMs(totalMs) else "--:--",
+                    text = remainingText,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
