@@ -17,11 +17,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CastConnected
@@ -242,15 +246,17 @@ fun FullPlayerSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(horizontal = 24.dp)
-                .padding(bottom = 32.dp),
+                .padding(bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // Top bar with active Cast badge and Cast / Audio Output button
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 8.dp),
+                    .padding(bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -317,15 +323,15 @@ fun FullPlayerSheet(
             PodcastArtwork(
                 url = playbackState.artworkUrl.ifBlank { activeEpisode?.resolvedArtworkUrl.orEmpty() },
                 contentDescription = playbackState.podcastTitle,
-                size = 240.dp,
-                cornerRadius = 32.dp,
+                size = 220.dp,
+                cornerRadius = 30.dp,
                 modifier = Modifier.graphicsLayer {
                     scaleX = artworkScale
                     scaleY = artworkScale
                 },
             )
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(20.dp))
 
             Text(
                 text = playbackState.title,
@@ -495,7 +501,7 @@ fun FullPlayerSheet(
                 }
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(20.dp))
 
             // Speed & Download row
             Row(
@@ -508,6 +514,7 @@ fun FullPlayerSheet(
                     },
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 48.dp)
                         .testTag("full_player_speed_button"),
                 ) {
                     Icon(
@@ -516,7 +523,7 @@ fun FullPlayerSheet(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text("${playbackState.playbackSpeed}x")
+                    Text("${playbackState.playbackSpeed}x", maxLines = 1)
                 }
 
                 val isDownloaded = activeEpisode?.isDownloaded == true
@@ -530,6 +537,7 @@ fun FullPlayerSheet(
                     enabled = activeEpisode != null && !isDownloading,
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 48.dp)
                         .testTag("full_player_download_button"),
                 ) {
                     Icon(
@@ -543,11 +551,12 @@ fun FullPlayerSheet(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        when {
+                        text = when {
                             isDownloaded -> "Offline"
                             isDownloading -> "${activeEpisode?.downloadProgress ?: 0}%"
                             else -> "Download"
                         },
+                        maxLines = 1,
                     )
                 }
             }
@@ -567,7 +576,7 @@ fun FullPlayerSheet(
                 shape = CircleShape,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp)
+                    .heightIn(min = 52.dp)
                     .testTag("full_player_mark_listened_button"),
             ) {
                 Icon(
@@ -576,7 +585,11 @@ fun FullPlayerSheet(
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.action_mark_listened_remove))
+                Text(
+                    text = stringResource(R.string.action_mark_listened_remove),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

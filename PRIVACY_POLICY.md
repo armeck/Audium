@@ -43,6 +43,7 @@ Audium requests only the permissions required for core playback and downloads:
 - **Internet & Network State (`INTERNET`, `ACCESS_NETWORK_STATE`):** To search podcasts, fetch RSS feeds, stream audio, download episodes, and check Wi-Fi availability for auto-downloads.
 - **Foreground Service & Media Playback (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`):** To continue audio playback reliably in the background and with Android Auto.
 - **Notifications (`POST_NOTIFICATIONS`, optional):** To show download progress, completion, and failure notifications. You can deny or disable this permission at any time in Android Settings.
+- **Local Network (`ACCESS_LOCAL_NETWORK`, Android 17+, optional):** Used only if you open the Cast picker to discover Chromecast, Google TV, Nest, or Cast-enabled speakers on your local Wi-Fi network.
 
 ## 5. OPML Import & Export
 

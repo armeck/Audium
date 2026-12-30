@@ -126,6 +126,10 @@ A reusable design, architecture, and release playbook derived from **Audium** so
 - **Dual-Track Versioning (Play Store vs. GitHub):**
   - Keep `app/build.gradle.kts` reading optional CI overrides (`-PciVersionCode`, `-PciVersionName`) with local fallback defaults for Play Console internal testing uploads.
   - GitHub CI computes a monotonic `versionCode=$((100 + GITHUB_RUN_NUMBER))` so CI builds never collide with manual Play uploads.
+- **Persistent CI Signing Key (`DEBUG_KEYSTORE_BASE64`):**
+  - Never commit `debug.keystore` to a public repo, and never rely on CI generating a random fallback keystore per run (Android blocks in-place APK updates when signing keys change).
+  - Store a single base64-encoded keystore in GitHub **Settings → Secrets and variables → Actions** as `DEBUG_KEYSTORE_BASE64`, and have `.github/workflows/build-apk.yml` decode it first (falling back to local `debug.keystore.base64`, then emitting a `::warning::` before generating a temporary key).
+  - On ChromeOS or machines without a local JDK, generate it once inside a GitHub Codespace, write it to a temp file (`base64 -w 0 debug.keystore > key.txt && code key.txt`), copy with `Ctrl+A` / `Ctrl+C` (avoiding terminal line-wrap truncation), delete both temp files, and verify CI logs print `Decoded debug.keystore from DEBUG_KEYSTORE_BASE64 secret`.
 - **README Standards:** Point users directly to `https://github.com/<owner>/<repo>/releases/latest` for official APKs and clearly distinguish dev artifacts from tagged releases.
 
 ---
