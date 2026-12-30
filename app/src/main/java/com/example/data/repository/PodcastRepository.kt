@@ -517,6 +517,7 @@ class PodcastRepository(
 
     suspend fun cancelDownload(episodeId: Long) = withContext(Dispatchers.IO) {
         workManager.cancelUniqueWork(downloadWorkName(episodeId))
+        EpisodeDownloadWorker.cancelNotification(context, episodeId)
         val ep = dao.getEpisodeOnce(episodeId)
         deleteLocalAudioFile(ep?.localFilePath)
         dao.updateDownloadState(
@@ -531,6 +532,7 @@ class PodcastRepository(
 
     suspend fun deleteEpisodeDownload(episodeId: Long) = withContext(Dispatchers.IO) {
         workManager.cancelUniqueWork(downloadWorkName(episodeId))
+        EpisodeDownloadWorker.cancelNotification(context, episodeId)
         val ep = dao.getEpisodeOnce(episodeId) ?: return@withContext
         deleteLocalAudioFile(ep.localFilePath)
         dao.updateDownloadState(

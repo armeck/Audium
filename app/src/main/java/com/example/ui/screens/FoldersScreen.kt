@@ -71,7 +71,7 @@ import com.example.data.local.FolderEntity
 import com.example.data.local.FolderIcons
 import com.example.data.local.FolderSummary
 import com.example.data.local.PodcastWithMeta
-import com.example.ui.components.BundledIllustration
+import com.example.ui.components.FoldersEmptyIllustration
 import com.example.ui.components.PodcastArtwork
 import com.example.ui.components.folderIconForKey
 import com.example.ui.theme.AudiumMotion
@@ -188,8 +188,7 @@ fun FoldersScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     item {
-                        BundledIllustration(
-                            drawableRes = R.drawable.img_empty_folders_1798419079701,
+                        FoldersEmptyIllustration(
                             contentDescription = "Organized podcast listening folders",
                             modifier = Modifier
                                 .fillMaxWidth()

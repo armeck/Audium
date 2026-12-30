@@ -58,7 +58,7 @@ import com.example.R
 import com.example.data.local.EpisodeWithPodcast
 import com.example.data.remote.ItunesPodcastDto
 import com.example.playback.PlaybackUiState
-import com.example.ui.components.BundledIllustration
+import com.example.ui.components.FoldersEmptyIllustration
 import com.example.ui.components.EpisodeCardRow
 import com.example.ui.components.PodcastArtwork
 import com.example.ui.components.SquigglyProgressBar
@@ -155,8 +155,7 @@ fun HomeScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                BundledIllustration(
-                    drawableRes = R.drawable.img_empty_folders_1798419079701,
+                FoldersEmptyIllustration(
                     contentDescription = "Welcome to Audium",
                     modifier = Modifier
                         .fillMaxWidth()

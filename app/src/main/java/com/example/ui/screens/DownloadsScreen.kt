@@ -41,7 +41,7 @@ import com.example.R
 import com.example.data.local.DownloadStatus
 import com.example.data.local.EpisodeWithPodcast
 import com.example.playback.PlaybackUiState
-import com.example.ui.components.BundledIllustration
+import com.example.ui.components.DownloadsEmptyIllustration
 import com.example.ui.components.EpisodeCardRow
 import com.example.ui.components.formatFileSize
 
@@ -112,8 +112,7 @@ fun DownloadsScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                BundledIllustration(
-                    drawableRes = R.drawable.img_empty_downloads_1798419079914,
+                DownloadsEmptyIllustration(
                     contentDescription = "Offline podcast downloads",
                     modifier = Modifier
                         .fillMaxWidth()
