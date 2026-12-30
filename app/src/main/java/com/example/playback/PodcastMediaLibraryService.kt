@@ -13,6 +13,7 @@ import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -65,9 +66,13 @@ class PodcastMediaLibraryService : MediaLibraryService() {
     @Volatile
     private var skipForwardSeconds: Int = 30
 
+    @Volatile
+    private var currentPlaybackSpeed: Float = 1.0f
+
     private val markListenedCommand = SessionCommand(PlaybackCommands.ACTION_MARK_LISTENED_REMOVE, Bundle.EMPTY)
     private val skipBackCommand = SessionCommand(PlaybackCommands.ACTION_SKIP_BACK, Bundle.EMPTY)
     private val skipForwardCommand = SessionCommand(PlaybackCommands.ACTION_SKIP_FORWARD, Bundle.EMPTY)
+    private val cycleSpeedCommand = SessionCommand(PlaybackCommands.ACTION_CYCLE_SPEED, Bundle.EMPTY)
 
     private val markListenedButton: CommandButton by lazy {
         CommandButton.Builder(CommandButton.ICON_CHECK_CIRCLE_FILLED)
@@ -104,10 +109,30 @@ class PodcastMediaLibraryService : MediaLibraryService() {
             .build()
     }
 
+    private fun buildSpeedButton(speed: Float): CommandButton {
+        val snapped = PlaybackSpeeds.nearest(speed)
+        return CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+            .setCustomIconResId(speedAutoIconRes(snapped))
+            .setDisplayName(getString(R.string.action_playback_speed_value, PlaybackSpeeds.formatLabel(snapped)))
+            .setSessionCommand(cycleSpeedCommand)
+            .build()
+    }
+
+    @DrawableRes
+    private fun speedAutoIconRes(speed: Float): Int = when (PlaybackSpeeds.nearest(speed)) {
+        0.75f -> R.drawable.ic_auto_speed_0_75
+        1.25f -> R.drawable.ic_auto_speed_1_25
+        1.5f -> R.drawable.ic_auto_speed_1_5
+        1.75f -> R.drawable.ic_auto_speed_1_75
+        2.0f -> R.drawable.ic_auto_speed_2_0
+        else -> R.drawable.ic_auto_speed_1_0
+    }
+
     private fun buildCustomLayout(): ImmutableList<CommandButton> = ImmutableList.of(
         buildSkipBackButton(skipBackSeconds),
         buildSkipForwardButton(skipForwardSeconds),
         markListenedButton,
+        buildSpeedButton(currentPlaybackSpeed),
     )
 
     override fun onCreate() {
@@ -167,16 +192,21 @@ class PodcastMediaLibraryService : MediaLibraryService() {
         serviceScope.launch {
             repository.preferences.collect { prefs ->
                 val session = mediaLibrarySession ?: return@collect
-                val skipChanged = prefs.skipBackSeconds != skipBackSeconds ||
+                var layoutChanged = prefs.skipBackSeconds != skipBackSeconds ||
                     prefs.skipForwardSeconds != skipForwardSeconds
                 skipBackSeconds = prefs.skipBackSeconds
                 skipForwardSeconds = prefs.skipForwardSeconds
                 exoPlayer.pauseAtEndOfMediaItems = !prefs.autoPlayNextEpisode
                 if (!hasAppliedInitialSpeed) {
                     hasAppliedInitialSpeed = true
-                    exoPlayer.setPlaybackSpeed(prefs.defaultPlaybackSpeed)
+                    val initialSpeed = PlaybackSpeeds.nearest(prefs.defaultPlaybackSpeed)
+                    if (kotlin.math.abs(initialSpeed - currentPlaybackSpeed) >= 0.01f) {
+                        currentPlaybackSpeed = initialSpeed
+                        layoutChanged = true
+                    }
+                    exoPlayer.setPlaybackSpeed(initialSpeed)
                 }
-                if (skipChanged) {
+                if (layoutChanged) {
                     session.setCustomLayout(buildCustomLayout())
                 }
             }
@@ -267,6 +297,14 @@ class PodcastMediaLibraryService : MediaLibraryService() {
             if (!isPlaying) persistCurrentPositionNow(force = true)
         }
 
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            val snapped = PlaybackSpeeds.nearest(playbackParameters.speed)
+            if (kotlin.math.abs(snapped - currentPlaybackSpeed) >= 0.01f) {
+                currentPlaybackSpeed = snapped
+                mediaLibrarySession?.setCustomLayout(buildCustomLayout())
+            }
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             // Keep service alive and avoid crashing on broken/unreachable RSS audio URLs
             android.util.Log.w("AudiumPlayback", "Playback error: ${error.errorCodeName} - ${error.message}")
@@ -290,6 +328,7 @@ class PodcastMediaLibraryService : MediaLibraryService() {
                 .add(markListenedCommand)
                 .add(skipBackCommand)
                 .add(skipForwardCommand)
+                .add(cycleSpeedCommand)
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -495,6 +534,13 @@ class PodcastMediaLibraryService : MediaLibraryService() {
                 }
                 PlaybackCommands.ACTION_SKIP_FORWARD -> {
                     player.seekForward()
+                    SessionResult(SessionResult.RESULT_SUCCESS)
+                }
+                PlaybackCommands.ACTION_CYCLE_SPEED -> {
+                    val nextSpeed = PlaybackSpeeds.next(exoPlayer.playbackParameters.speed)
+                    exoPlayer.setPlaybackSpeed(nextSpeed)
+                    currentPlaybackSpeed = nextSpeed
+                    mediaLibrarySession?.setCustomLayout(buildCustomLayout())
                     SessionResult(SessionResult.RESULT_SUCCESS)
                 }
                 PlaybackCommands.ACTION_MARK_LISTENED_REMOVE -> {

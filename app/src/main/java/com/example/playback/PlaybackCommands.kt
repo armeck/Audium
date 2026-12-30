@@ -60,6 +60,24 @@ object PlaybackCommands {
     const val ACTION_MARK_LISTENED_REMOVE = "com.example.audium.ACTION_MARK_LISTENED_REMOVE"
     const val ACTION_SKIP_BACK = "com.example.audium.ACTION_SKIP_BACK"
     const val ACTION_SKIP_FORWARD = "com.example.audium.ACTION_SKIP_FORWARD"
+    const val ACTION_CYCLE_SPEED = "com.example.audium.ACTION_CYCLE_SPEED"
     const val EXTRA_EPISODE_ID = "extra_episode_id"
     const val EXTRA_FOLDER_ID = "extra_folder_id"
 }
+
+object PlaybackSpeeds {
+    val OPTIONS: List<Float> = listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+
+    fun nearest(speed: Float): Float =
+        OPTIONS.minByOrNull { kotlin.math.abs(it - speed) } ?: 1.0f
+
+    fun next(current: Float): Float {
+        val currentIdx = OPTIONS.indexOfFirst { kotlin.math.abs(it - current) < 0.01f }
+            .takeIf { it >= 0 }
+            ?: OPTIONS.indexOf(nearest(current)).coerceAtLeast(0)
+        return OPTIONS[(currentIdx + 1) % OPTIONS.size]
+    }
+
+    fun formatLabel(speed: Float): String = "${nearest(speed)}x"
+}
+

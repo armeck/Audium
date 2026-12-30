@@ -65,6 +65,7 @@ import com.example.data.local.FolderSummary
 import com.example.data.local.LibraryStatsRow
 import com.example.data.local.NavTab
 import com.example.data.local.ThemeMode
+import com.example.playback.PlaybackSpeeds
 import com.example.ui.components.folderIconForKey
 import com.example.ui.theme.AudiumMotion
 import com.example.ui.theme.folderColorSwatch
@@ -98,7 +99,7 @@ fun SettingsScreen(
     onImportOpmlClick: () -> Unit,
     onExportOpmlClick: () -> Unit,
 ) {
-    val speedOptions = listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+    val speedOptions = PlaybackSpeeds.OPTIONS
     val skipBackOptions = listOf(5, 10, 15, 30)
     val skipForwardOptions = listOf(15, 30, 45, 60)
 

@@ -16,6 +16,7 @@
     <string name="action_forward_30">Forward 30 seconds</string>
     <string name="action_skip_back_seconds">Skip back %1$d seconds</string>
     <string name="action_skip_forward_seconds">Skip forward %1$d seconds</string>
+    <string name="action_playback_speed_value">Playback speed %1$s</string>
     <string name="action_create_folder">New folder</string>
     <string name="action_add_rss">Add RSS URL</string>
     <string name="action_refresh">Refresh feeds</string>

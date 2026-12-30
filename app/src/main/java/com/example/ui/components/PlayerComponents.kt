@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.DownloadStatus
 import com.example.data.local.EpisodeWithPodcast
+import com.example.playback.PlaybackSpeeds
 import com.example.playback.PlaybackUiState
 import com.example.ui.theme.AudiumMotion
 
@@ -212,7 +213,6 @@ fun FullPlayerSheet(
     onMarkListenedRemove: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val speedOptions = remember { listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f) }
 
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubValue by remember { mutableFloatStateOf(0f) }
@@ -421,9 +421,7 @@ fun FullPlayerSheet(
             ) {
                 FilledTonalButton(
                     onClick = {
-                        val idx = speedOptions.indexOfFirst { it == playbackState.playbackSpeed }
-                        val next = speedOptions[(idx + 1) % speedOptions.size]
-                        onSelectSpeed(next)
+                        onSelectSpeed(PlaybackSpeeds.next(playbackState.playbackSpeed))
                     },
                     modifier = Modifier
                         .weight(1f)
