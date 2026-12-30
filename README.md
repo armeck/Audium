@@ -13,6 +13,7 @@
   <img alt="Target SDK" src="https://img.shields.io/badge/Target%20SDK-37-2F586A?style=flat-square" />
   <img alt="Language" src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-F15D51?style=flat-square" />
   <img alt="Media" src="https://img.shields.io/badge/Media3-1.6.1-EDECE8?style=flat-square&labelColor=2F586A" />
+  <a href="LICENSE"><img alt="License: GPL v3" src="https://img.shields.io/badge/License-GPLv3-F15D51?style=flat-square" /></a>
 </p>
 
 ---
@@ -118,3 +119,10 @@ app/src/main/java/com/example/
 ## Versioning Convention
 
 APK artifacts follow the format `audium-v<versionName>-b<versionCode>.apk`, pulled automatically from `app/build.gradle.kts` (`versionName` and `versionCode`). Increment `versionCode` for every distributed build so Android installs updates cleanly over previous versions.
+
+---
+
+## License
+
+This project is licensed under the **GNU General Public License v3.0** — see the [LICENSE](LICENSE) file for details.
+

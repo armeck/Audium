@@ -704,6 +704,20 @@ fun SettingsScreen(
                     }
                 }
             }
+
+            item {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.settings_about_heading),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+
+            item {
+                SettingsAboutCard()
+            }
         }
     }
 }
