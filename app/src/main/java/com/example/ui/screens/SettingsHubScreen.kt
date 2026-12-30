@@ -64,9 +64,9 @@ enum class SettingsSection(
     NAVIGATION("navigation", "Navigation bar", Icons.Filled.Tune),
     DOWNLOADS("downloads", "Offline downloads", Icons.Filled.DownloadForOffline),
     PLAYBACK("playback", "Playback", Icons.Filled.Speed),
+    ANDROID_AUTO("android_auto", "Android Auto", Icons.Filled.DirectionsCar),
     STATISTICS("statistics", "Statistics", Icons.Filled.BarChart),
     BACKUP("backup", "Subscriptions & backup", Icons.Filled.ImportExport),
-    ANDROID_AUTO("android_auto", "Android Auto", Icons.Filled.DirectionsCar),
     ABOUT("about", "About", Icons.Filled.Info);
 
     companion object {

@@ -17,7 +17,7 @@ android {
     minSdk = 24
     targetSdk = 37
     versionCode = providers.gradleProperty("ciVersionCode").orNull?.toIntOrNull() ?: 6
-    versionName = providers.gradleProperty("ciVersionName").orNull?.takeIf { it.isNotBlank() } ?: "6.0"
+    versionName = providers.gradleProperty("ciVersionName").orNull?.takeIf { it.isNotBlank() } ?: "0.1.0-alpha"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
