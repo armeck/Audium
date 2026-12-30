@@ -111,6 +111,7 @@ A reusable design, architecture, and release playbook derived from **Audium** so
 - **Semantics & Testing:** Provide non-null `contentDescription` on meaningful icons/images and `snake_case` `Modifier.testTag(...)` on primary interactive controls.
 - **Architecture:** Kotlin + Jetpack Compose + Material 3, MVVM (`ViewModel` + `StateFlow` / `collectAsStateWithLifecycle`), DataStore for client preferences, clean modular files (avoid monolithic screens when extracting reusable UI like `ReorderableColumn`).
 - **Time/Value Accuracy:** Display derived values truthfully in the UI (e.g., adjust remaining time estimates when playback speed changes).
+- **Date-Stamped Export Filenames:** Any user-facing file export (backups, OPML, CSV, JSON, etc.) MUST include an ISO date stamp (`YYYY-MM-DD`, e.g., `audium_subscriptions_2026-12-30.opml`) so daily exports stay unique and easy to sort.
 - **Zero Dead-End UI:** Never ship buttons or controls without real underlying behavior.
 
 ---

@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Forward30
@@ -60,6 +62,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.mediarouter.media.MediaRouteSelector
+import androidx.mediarouter.media.MediaRouter
 import com.example.R
 import com.example.data.local.DownloadStatus
 import com.example.data.local.EpisodeWithPodcast
@@ -202,6 +206,9 @@ fun FullPlayerSheet(
     activeEpisode: EpisodeWithPodcast?,
     skipBackSeconds: Int = 10,
     skipForwardSeconds: Int = 30,
+    getCastSelector: () -> MediaRouteSelector? = { null },
+    onSelectCastRoute: (MediaRouter.RouteInfo) -> Unit = {},
+    onDisconnectCast: () -> Unit = {},
     onDismiss: () -> Unit,
     onPlayPause: () -> Unit,
     onSeekBack: () -> Unit,
@@ -216,6 +223,7 @@ fun FullPlayerSheet(
 
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubValue by remember { mutableFloatStateOf(0f) }
+    var showCastSheet by remember { mutableStateOf(false) }
 
     val totalMs = playbackState.durationMs.takeIf { it > 0L } ?: activeEpisode?.durationMs ?: 0L
     val currentFraction = if (isScrubbing) {
@@ -238,6 +246,69 @@ fun FullPlayerSheet(
                 .padding(bottom = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            // Top bar with active Cast badge and Cast / Audio Output button
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                if (playbackState.isCasting) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        onClick = { showCastSheet = true },
+                        modifier = Modifier.testTag("full_player_casting_pill"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CastConnected,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = playbackState.castDeviceName ?: "Casting",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.width(48.dp))
+                }
+
+                IconButton(
+                    onClick = { showCastSheet = true },
+                    modifier = Modifier.testTag("full_player_cast_button"),
+                ) {
+                    Icon(
+                        imageVector = if (playbackState.isCasting) {
+                            Icons.Filled.CastConnected
+                        } else {
+                            Icons.Filled.Cast
+                        },
+                        contentDescription = if (playbackState.isCasting) {
+                            "Casting to ${playbackState.castDeviceName ?: "device"}. Manage cast and audio output"
+                        } else {
+                            "Cast or switch audio output"
+                        },
+                        tint = if (playbackState.isCasting) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+
             val artworkScale by animateFloatAsState(
                 targetValue = if (playbackState.isPlaying) 1.0f else 0.92f,
                 animationSpec = AudiumMotion.scaleSpring(),
@@ -508,5 +579,18 @@ fun FullPlayerSheet(
                 Text(stringResource(R.string.action_mark_listened_remove))
             }
         }
+    }
+
+    if (showCastSheet) {
+        val castSelector = remember { getCastSelector() }
+        CastOutputSheet(
+            isCasting = playbackState.isCasting,
+            castDeviceName = playbackState.castDeviceName,
+            isActiveEpisodeDownloaded = activeEpisode?.isDownloaded == true,
+            castSelector = castSelector,
+            onSelectCastRoute = onSelectCastRoute,
+            onDisconnectCast = onDisconnectCast,
+            onDismiss = { showCastSheet = false },
+        )
     }
 }

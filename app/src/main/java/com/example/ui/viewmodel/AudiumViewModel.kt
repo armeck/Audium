@@ -4,6 +4,8 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.mediarouter.media.MediaRouteSelector
+import androidx.mediarouter.media.MediaRouter
 import com.example.AudiumApplication
 import com.example.data.local.AudiumPreferences
 import com.example.data.local.AutoFolderSortOrder
@@ -432,6 +434,12 @@ class AudiumViewModel(application: Application) : AndroidViewModel(application) 
     fun seekForward() = playbackController.seekForward()
 
     fun seekTo(positionMs: Long) = playbackController.seekTo(positionMs)
+
+    fun getCastSelector(): MediaRouteSelector? = playbackController.getCastSelector()
+
+    fun connectCastRoute(route: MediaRouter.RouteInfo) = playbackController.connectCastRoute(route)
+
+    fun disconnectCast() = playbackController.disconnectCast()
 
     fun setPlaybackSpeed(speed: Float) {
         playbackController.setPlaybackSpeed(speed)

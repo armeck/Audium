@@ -64,7 +64,7 @@ class AudiumApplication : Application() {
             rssFeedParser = rssFeedParser,
         )
 
-        playbackController = PlaybackController(this)
+        playbackController = PlaybackController(this, repository)
         createNotificationChannels()
         schedulePeriodicFeedRefresh()
     }

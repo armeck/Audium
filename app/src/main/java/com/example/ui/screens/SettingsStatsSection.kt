@@ -124,6 +124,19 @@ fun SettingsStatsCard(
             }
         }
 
+        // Segmented Library Breakdown bar (Concept 2)
+        LibraryBreakdownCard(
+            finishedCount = libraryStats.listenedEpisodeCount,
+            unlistenedCount = libraryStats.unlistenedEpisodeCount,
+            downloadedCount = libraryStats.downloadedEpisodeCount,
+            finishedColor = emeraldSwatch.iconTint,
+            unlistenedColor = roseSwatch.iconTint,
+            downloadedColor = tealSwatch.iconTint,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("stat_library_breakdown"),
+        )
+
         // Hero card — Time listened with flowing waveform ribbon
         BentoStatCard(
             swatch = oceanSwatch,
@@ -373,6 +386,134 @@ fun SettingsStatsCard(
                     Text("Reset")
                 }
             },
+        )
+    }
+}
+
+@Composable
+private fun LibraryBreakdownCard(
+    finishedCount: Int,
+    unlistenedCount: Int,
+    downloadedCount: Int,
+    finishedColor: Color,
+    unlistenedColor: Color,
+    downloadedColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val total = finishedCount + unlistenedCount + downloadedCount
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Library breakdown",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+
+            if (total <= 0) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(14.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                )
+            } else {
+                val finishedFrac = finishedCount.toFloat() / total.toFloat()
+                val unlistenedFrac = unlistenedCount.toFloat() / total.toFloat()
+                val downloadedFrac = downloadedCount.toFloat() / total.toFloat()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(14.dp)
+                        .clip(RoundedCornerShape(999.dp)),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    if (finishedCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .weight(finishedFrac.coerceAtLeast(0.05f))
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(finishedColor),
+                        )
+                    }
+                    if (unlistenedCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .weight(unlistenedFrac.coerceAtLeast(0.05f))
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(unlistenedColor),
+                        )
+                    }
+                    if (downloadedCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .weight(downloadedFrac.coerceAtLeast(0.05f))
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(downloadedColor),
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                BreakdownLegendItem(
+                    color = finishedColor,
+                    label = "Finished",
+                    count = finishedCount,
+                )
+                BreakdownLegendItem(
+                    color = unlistenedColor,
+                    label = "Unlistened",
+                    count = unlistenedCount,
+                )
+                BreakdownLegendItem(
+                    color = downloadedColor,
+                    label = "Offline",
+                    count = downloadedCount,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BreakdownLegendItem(
+    color: Color,
+    label: String,
+    count: Int,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(9.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(color),
+        )
+        Text(
+            text = "$label $count",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

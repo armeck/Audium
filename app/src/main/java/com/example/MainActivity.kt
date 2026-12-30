@@ -1,7 +1,9 @@
 package com.example
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -108,6 +110,9 @@ import com.example.ui.theme.isDarkThemeMode
 import com.example.ui.viewmodel.AudiumViewModel
 import com.example.ui.viewmodel.UiMessageEvent
 import kotlinx.coroutines.flow.flowOf
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private data class TopLevelDestination(
     val tab: NavTab,
@@ -164,13 +169,25 @@ private val topLevelDestinationsByTab: Map<NavTab, TopLevelDestination> = mapOf(
 private val allTopLevelRoutes: Set<String> = topLevelDestinationsByTab.values.map { it.route }.toSet()
 
 class MainActivity : ComponentActivity() {
+
+    private var pendingOpmlUri = mutableStateOf<Uri?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        captureIncomingOpmlIntent(intent)
         setContent {
             val viewModel: AudiumViewModel = viewModel()
             val preferences by viewModel.preferences.collectAsStateWithLifecycle()
             val isDark = isDarkThemeMode(preferences.themeMode)
+            val incomingOpml by pendingOpmlUri
+
+            LaunchedEffect(incomingOpml) {
+                incomingOpml?.let { uri ->
+                    pendingOpmlUri.value = null
+                    viewModel.importOpmlFromUri(uri)
+                }
+            }
 
             LaunchedEffect(isDark) {
                 val barStyle = if (isDark) {
@@ -195,6 +212,21 @@ class MainActivity : ComponentActivity() {
                 AudiumApp(activity = this, viewModel = viewModel)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureIncomingOpmlIntent(intent)
+    }
+
+    private fun captureIncomingOpmlIntent(incoming: Intent?) {
+        if (incoming?.action != Intent.ACTION_VIEW) return
+        val uri = incoming.data ?: return
+        pendingOpmlUri.value = uri
+        // Clear so configuration changes don't re-trigger the same import
+        incoming.action = null
+        incoming.data = null
     }
 }
 
@@ -271,7 +303,8 @@ private fun AudiumApp(
     }
 
     fun launchOpmlExport() {
-        exportOpmlLauncher.launch("audium_subscriptions.opml")
+        val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        exportOpmlLauncher.launch("audium_subscriptions_$dateStamp.opml")
     }
 
     // Keep screen awake when full player is open and setting is enabled
@@ -903,6 +936,9 @@ private fun AudiumApp(
             activeEpisode = activeEpisode,
             skipBackSeconds = preferences.skipBackSeconds,
             skipForwardSeconds = preferences.skipForwardSeconds,
+            getCastSelector = viewModel::getCastSelector,
+            onSelectCastRoute = viewModel::connectCastRoute,
+            onDisconnectCast = viewModel::disconnectCast,
             onDismiss = { showFullPlayer = false },
             onPlayPause = viewModel::togglePlayPause,
             onSeekBack = viewModel::seekBack,
