@@ -41,7 +41,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Allow Audium to appear in "Open with" when users tap OPML files -->
+            <!-- Allow Audium to open OPML files from Files, Downloads, Drive, and Share sheets -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -49,8 +49,13 @@
                 <data android:scheme="content" />
                 <data android:scheme="file" />
                 <data android:mimeType="text/x-opml" />
-                <data android:mimeType="application/x-opml" />
                 <data android:mimeType="text/x-opml+xml" />
+                <data android:mimeType="text/opml" />
+                <data android:mimeType="application/x-opml" />
+                <data android:mimeType="application/opml" />
+                <data android:mimeType="application/opml+xml" />
+                <data android:mimeType="text/xml" />
+                <data android:mimeType="application/xml" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -59,13 +64,26 @@
                 <data android:scheme="content" />
                 <data android:scheme="file" />
                 <data android:host="*" />
-                <data android:mimeType="text/xml" />
-                <data android:mimeType="application/xml" />
                 <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="text/plain" />
                 <data android:pathPattern=".*\\.opml" />
                 <data android:pathPattern=".*\\..*\\.opml" />
                 <data android:pathPattern=".*\\..*\\..*\\.opml" />
                 <data android:pathPattern=".*\\.OPML" />
+                <data android:pathSuffix=".opml" />
+                <data android:pathSuffix=".OPML" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/x-opml" />
+                <data android:mimeType="text/x-opml+xml" />
+                <data android:mimeType="text/opml" />
+                <data android:mimeType="application/x-opml" />
+                <data android:mimeType="application/opml" />
+                <data android:mimeType="application/opml+xml" />
+                <data android:mimeType="text/xml" />
+                <data android:mimeType="application/xml" />
             </intent-filter>
         </activity>
 

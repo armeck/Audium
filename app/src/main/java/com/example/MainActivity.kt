@@ -75,6 +75,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -221,12 +222,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun captureIncomingOpmlIntent(incoming: Intent?) {
-        if (incoming?.action != Intent.ACTION_VIEW) return
-        val uri = incoming.data ?: return
+        if (incoming == null) return
+        val uri: Uri? = when (incoming.action) {
+            Intent.ACTION_VIEW -> incoming.data
+            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(incoming, Intent.EXTRA_STREAM, Uri::class.java)
+            else -> null
+        }
+        if (uri == null) return
         pendingOpmlUri.value = uri
         // Clear so configuration changes don't re-trigger the same import
         incoming.action = null
         incoming.data = null
+        incoming.removeExtra(Intent.EXTRA_STREAM)
     }
 }
 
