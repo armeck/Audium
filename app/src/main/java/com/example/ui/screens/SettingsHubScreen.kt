@@ -61,12 +61,12 @@ enum class SettingsSection(
     val icon: ImageVector,
 ) {
     APPEARANCE("appearance", "Appearance", Icons.Filled.Palette),
-    NAVIGATION("navigation", "Navigation bar", Icons.Filled.Tune),
-    DOWNLOADS("downloads", "Offline downloads", Icons.Filled.DownloadForOffline),
+    NAVIGATION("navigation", "Navigation Bar", Icons.Filled.Tune),
+    DOWNLOADS("downloads", "Offline Downloads", Icons.Filled.DownloadForOffline),
     PLAYBACK("playback", "Playback", Icons.Filled.Speed),
     ANDROID_AUTO("android_auto", "Android Auto", Icons.Filled.DirectionsCar),
     STATISTICS("statistics", "Statistics", Icons.Filled.BarChart),
-    BACKUP("backup", "Subscriptions & backup", Icons.Filled.ImportExport),
+    BACKUP("backup", "Subscriptions & Backup", Icons.Filled.ImportExport),
     ABOUT("about", "About", Icons.Filled.Info);
 
     companion object {
@@ -232,12 +232,11 @@ private fun sectionSummary(
         "$visibleCount of ${preferences.navTabOrder.size} tabs visible"
     }
 
-    SettingsSection.DOWNLOADS -> when {
-        preferences.wifiAutoDownloadEnabled && preferences.autoDeletePlayedDownloads ->
-            "Wi-Fi auto-download · Auto-delete on"
-        preferences.wifiAutoDownloadEnabled -> "Wi-Fi auto-download on"
-        preferences.autoDeletePlayedDownloads -> "Manual download · Auto-delete on"
-        else -> "Manual download · Keep listened"
+    SettingsSection.DOWNLOADS -> {
+        val mode = if (preferences.wifiAutoDownloadEnabled) "Wi-Fi auto" else "Manual"
+        val delete = if (preferences.autoDeletePlayedDownloads) "Auto-delete" else "Keep played"
+        val keep = if (preferences.downloadRetention.maxAgeMs == null) "Keep all" else preferences.downloadRetention.label
+        "$mode · $delete · $keep"
     }
 
     SettingsSection.PLAYBACK ->
@@ -256,10 +255,10 @@ private fun sectionSummary(
     }
 
     SettingsSection.ANDROID_AUTO -> if (folderSummaries.isEmpty()) {
-        "Car browse order & controls"
+        "Car browse order · ${preferences.autoFolderSortOrder.label}"
     } else {
         val folderLabel = if (folderSummaries.size == 1) "folder" else "folders"
-        "${folderSummaries.size} $folderLabel synced to car"
+        "${folderSummaries.size} $folderLabel · ${preferences.autoFolderSortOrder.label}"
     }
 
     SettingsSection.ABOUT -> "Version ${BuildConfig.VERSION_NAME} · GPLv3"

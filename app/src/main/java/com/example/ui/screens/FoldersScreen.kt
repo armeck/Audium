@@ -1,10 +1,18 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +22,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,12 +32,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -35,6 +50,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -42,6 +58,8 @@ import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -71,6 +89,7 @@ import com.example.data.local.FolderEntity
 import com.example.data.local.FolderIcons
 import com.example.data.local.FolderSummary
 import com.example.data.local.PodcastWithMeta
+import com.example.data.remote.OpmlCodec
 import com.example.ui.components.FoldersEmptyIllustration
 import com.example.ui.components.PodcastArtwork
 import com.example.ui.components.folderIconForKey
@@ -78,15 +97,20 @@ import com.example.ui.theme.AudiumMotion
 import com.example.ui.theme.folderColorSwatch
 import com.example.ui.theme.onUnreadBadgeColor
 import com.example.ui.theme.unreadBadgeColor
-import com.example.data.remote.OpmlCodec
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalLayoutApi::class,
+    ExperimentalFoundationApi::class,
+)
 @Composable
 fun FoldersScreen(
     folderSummaries: List<FolderSummary>,
     podcasts: List<PodcastWithMeta>,
     isRefreshing: Boolean,
+    isGridView: Boolean,
     bottomPaddingDp: Int,
+    onToggleViewMode: (Boolean) -> Unit,
     onFolderClick: (Long) -> Unit,
     onShowClick: (Long) -> Unit,
     onManageFolderShowsClick: (FolderEntity) -> Unit,
@@ -148,6 +172,25 @@ fun FoldersScreen(
                     }
                 },
                 actions = {
+                    if (folderSummaries.isNotEmpty()) {
+                        IconButton(
+                            onClick = { onToggleViewMode(!isGridView) },
+                            modifier = Modifier.testTag("folders_view_toggle_button"),
+                        ) {
+                            Icon(
+                                imageVector = if (isGridView) {
+                                    Icons.AutoMirrored.Filled.ViewList
+                                } else {
+                                    Icons.Filled.GridView
+                                },
+                                contentDescription = if (isGridView) {
+                                    "Switch to horizontal row view"
+                                } else {
+                                    "Switch to folder grid view"
+                                },
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = onRefreshClick,
                         modifier = Modifier.testTag("refresh_feeds_button"),
@@ -247,14 +290,90 @@ fun FoldersScreen(
                     }
                 }
             } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        top = 0.dp,
-                        bottom = (bottomPaddingDp + 100).dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
+                AnimatedContent(
+                    targetState = isGridView,
+                    transitionSpec = {
+                        (fadeIn(tween(200)) + scaleIn(initialScale = 0.96f, animationSpec = tween(220))) togetherWith
+                            fadeOut(tween(150))
+                    },
+                    label = "folders_view_mode",
+                ) { gridMode ->
+                    if (gridMode) {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 156.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("folders_grid"),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 8.dp,
+                                bottom = (bottomPaddingDp + 100).dp,
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(
+                                items = folderSummaries,
+                                key = { "grid_folder_${it.folder.id}" },
+                            ) { summary ->
+                                FolderGridCard(
+                                    summary = summary,
+                                    onClick = { onFolderClick(summary.folder.id) },
+                                    onEditClick = { onEditFolderClick(summary.folder) },
+                                )
+                            }
+
+                            if (unfiledShows.isNotEmpty()) {
+                                item(
+                                    key = "grid_unfiled",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(top = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Text(
+                                            text = "Unfiled",
+                                            style = MaterialTheme.typography.titleMedium,
+                                        )
+                                        Text(
+                                            text = if (unfiledShows.size == 1) {
+                                                "1 show not yet in a folder"
+                                            } else {
+                                                "${unfiledShows.size} shows not yet in a folder"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        LazyRow(
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            items(
+                                                items = unfiledShows,
+                                                key = { "grid_unfiled_${it.podcast.id}" },
+                                            ) { show ->
+                                                PodcastCoverTile(
+                                                    show = show,
+                                                    onClick = { onShowClick(show.podcast.id) },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("folders_list"),
+                            contentPadding = PaddingValues(
+                                top = 0.dp,
+                                bottom = (bottomPaddingDp + 100).dp,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(18.dp),
+                        ) {
                     // Quick folder strip for instant jump straight into any folder queue
                     if (folderSummaries.isNotEmpty()) {
                         item(key = "quick_folder_strip") {
@@ -376,6 +495,8 @@ fun FoldersScreen(
                             }
                         }
                     }
+                }
+                }
                 }
             }
         }
@@ -693,3 +814,202 @@ private fun PodcastCoverTile(
         )
     }
 }
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FolderGridCard(
+    summary: FolderSummary,
+    onClick: () -> Unit,
+    onEditClick: () -> Unit,
+) {
+    val folder = summary.folder
+    val swatch = folderColorSwatch(folder.colorKey)
+    val artworks = summary.previewArtworks
+
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onEditClick,
+            )
+            .testTag("folder_grid_tile_${folder.id}"),
+    ) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1.12f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(swatch.containerColor),
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    artworks.size >= 4 -> {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                PodcastArtwork(
+                                    url = artworks[0],
+                                    contentDescription = folder.name,
+                                    size = 96.dp,
+                                    cornerRadius = 0.dp,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                )
+                                PodcastArtwork(
+                                    url = artworks[1],
+                                    contentDescription = folder.name,
+                                    size = 96.dp,
+                                    cornerRadius = 0.dp,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                PodcastArtwork(
+                                    url = artworks[2],
+                                    contentDescription = folder.name,
+                                    size = 96.dp,
+                                    cornerRadius = 0.dp,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                )
+                                PodcastArtwork(
+                                    url = artworks[3],
+                                    contentDescription = folder.name,
+                                    size = 96.dp,
+                                    cornerRadius = 0.dp,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                )
+                            }
+                        }
+                    }
+
+                    artworks.isNotEmpty() -> {
+                        PodcastArtwork(
+                            url = artworks.first(),
+                            contentDescription = folder.name,
+                            size = 160.dp,
+                            cornerRadius = 14.dp,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
+                    else -> {
+                        Icon(
+                            imageVector = folderIconForKey(folder.iconKey),
+                            contentDescription = folder.name,
+                            tint = swatch.onContainerColor,
+                            modifier = Modifier.size(40.dp),
+                        )
+                    }
+                }
+
+                // Corner folder icon pill when cover art is shown
+                if (artworks.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = swatch.containerColor.copy(alpha = 0.94f),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = folderIconForKey(folder.iconKey),
+                            contentDescription = null,
+                            tint = swatch.onContainerColor,
+                            modifier = Modifier
+                                .padding(5.dp)
+                                .size(15.dp),
+                        )
+                    }
+                }
+
+                if (summary.unlistenedCount > 0) {
+                    Surface(
+                        shape = CircleShape,
+                        color = unreadBadgeColor(),
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.surface),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .testTag("folder_grid_badge_${folder.id}"),
+                    ) {
+                        Text(
+                            text = if (summary.unlistenedCount > 99) "99+" else summary.unlistenedCount.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = onUnreadBadgeColor(),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 2.dp, top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = folder.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val metaText = when (summary.podcastCount) {
+                        0 -> "Empty folder"
+                        1 -> "1 show"
+                        else -> "${summary.podcastCount} shows"
+                    }
+                    Text(
+                        text = metaText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(
+                    onClick = onEditClick,
+                    modifier = Modifier.testTag("edit_folder_grid_button_${folder.id}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Edit,
+                        contentDescription = "Edit ${folder.name}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+

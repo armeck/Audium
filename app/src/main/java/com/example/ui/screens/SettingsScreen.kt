@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,13 +24,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.DownloadForOffline
+import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
@@ -39,6 +40,8 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Podcasts
+import androidx.compose.material.icons.filled.SortByAlpha
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
@@ -52,24 +55,31 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.AudiumPreferences
+import com.example.data.local.AutoFolderSortOrder
+import com.example.data.local.DownloadRetention
 import com.example.data.local.FolderSummary
 import com.example.data.local.LibraryStatsRow
 import com.example.data.local.NavTab
 import com.example.data.local.ThemeMode
+import com.example.data.local.sortFolderSummaries
 import com.example.playback.PlaybackSpeeds
+import com.example.ui.components.ReorderableColumn
 import com.example.ui.components.folderIconForKey
 import com.example.ui.theme.AudiumMotion
 import com.example.ui.theme.folderColorSwatch
@@ -88,6 +98,7 @@ fun SettingsSectionScreen(
     onBackClick: () -> Unit,
     onWifiAutoDownloadChange: (Boolean) -> Unit,
     onAutoDeletePlayedChange: (Boolean) -> Unit,
+    onDownloadRetentionChange: (DownloadRetention) -> Unit,
     onDefaultSpeedChange: (Float) -> Unit,
     onSkipBackSecondsChange: (Int) -> Unit,
     onSkipForwardSecondsChange: (Int) -> Unit,
@@ -96,14 +107,15 @@ fun SettingsSectionScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
     onUseTrueBlackInDarkModeChange: (Boolean) -> Unit,
     onUseDynamicColorChange: (Boolean) -> Unit,
-    onMoveNavTabUp: (NavTab) -> Unit,
-    onMoveNavTabDown: (NavTab) -> Unit,
+    onSaveNavTabOrder: (List<NavTab>) -> Unit,
     onSetNavTabVisible: (NavTab, Boolean) -> Unit,
     onResetNavTabs: () -> Unit,
     onOpenNavTab: (NavTab) -> Unit,
     onResetListeningTime: () -> Unit,
     onImportOpmlClick: () -> Unit,
     onExportOpmlClick: () -> Unit,
+    onAutoFolderSortOrderChange: (AutoFolderSortOrder) -> Unit,
+    onSaveFolderOrder: (List<Long>) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
@@ -159,8 +171,7 @@ fun SettingsSectionScreen(
 
                         SettingsSection.NAVIGATION -> NavigationSettingsContent(
                             preferences = preferences,
-                            onMoveNavTabUp = onMoveNavTabUp,
-                            onMoveNavTabDown = onMoveNavTabDown,
+                            onSaveNavTabOrder = onSaveNavTabOrder,
                             onSetNavTabVisible = onSetNavTabVisible,
                             onOpenNavTab = onOpenNavTab,
                         )
@@ -169,6 +180,7 @@ fun SettingsSectionScreen(
                             preferences = preferences,
                             onWifiAutoDownloadChange = onWifiAutoDownloadChange,
                             onAutoDeletePlayedChange = onAutoDeletePlayedChange,
+                            onDownloadRetentionChange = onDownloadRetentionChange,
                         )
 
                         SettingsSection.PLAYBACK -> PlaybackSettingsContent(
@@ -194,6 +206,9 @@ fun SettingsSectionScreen(
 
                         SettingsSection.ANDROID_AUTO -> AndroidAutoSettingsContent(
                             folderSummaries = folderSummaries,
+                            sortOrder = preferences.autoFolderSortOrder,
+                            onSortOrderChange = onAutoFolderSortOrderChange,
+                            onSaveFolderOrder = onSaveFolderOrder,
                         )
 
                         SettingsSection.ABOUT -> SettingsAboutCard()
@@ -305,8 +320,7 @@ private fun AppearanceSettingsContent(
 @Composable
 private fun NavigationSettingsContent(
     preferences: AudiumPreferences,
-    onMoveNavTabUp: (NavTab) -> Unit,
-    onMoveNavTabDown: (NavTab) -> Unit,
+    onSaveNavTabOrder: (List<NavTab>) -> Unit,
     onSetNavTabVisible: (NavTab, Boolean) -> Unit,
     onOpenNavTab: (NavTab) -> Unit,
 ) {
@@ -322,17 +336,20 @@ private fun NavigationSettingsContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .animateContentSize(animationSpec = AudiumMotion.spatialSpring())
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                text = "Choose which tabs appear in the bottom bar and reorder them. At least ${NavTab.MIN_VISIBLE_TABS} tabs stay visible.",
+                text = "Long-press and drag any tab to reorder the bottom Navigation Bar. At least ${NavTab.MIN_VISIBLE_TABS} tabs stay visible.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
             )
 
-            preferences.navTabOrder.forEachIndexed { index, tab ->
+            ReorderableColumn(
+                items = preferences.navTabOrder,
+                itemKey = { it },
+                onOrderChange = onSaveNavTabOrder,
+            ) { _, tab, isDragging ->
                 val isVisible = tab !in preferences.hiddenNavTabs
                 val canHide = !isVisible || visibleCount > NavTab.MIN_VISIBLE_TABS
                 val tabIcon = when (tab) {
@@ -342,82 +359,90 @@ private fun NavigationSettingsContent(
                     NavTab.SHOWS -> Icons.Filled.Podcasts
                     NavTab.DOWNLOADS -> Icons.Filled.DownloadForOffline
                 }
-                Row(
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isDragging) {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainer
+                    },
+                    shadowElevation = if (isDragging) 6.dp else 0.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .testTag("nav_tab_row_${tab.name.lowercase()}"),
                 ) {
-                    IconButton(
-                        onClick = { onMoveNavTabUp(tab) },
-                        enabled = index > 0,
-                        modifier = Modifier.testTag("nav_tab_move_up_${tab.name.lowercase()}"),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.ArrowUpward,
-                            contentDescription = "Move ${tab.label} up",
+                            imageVector = Icons.Filled.DragIndicator,
+                            contentDescription = "Drag to reorder ${tab.label}",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                            modifier = Modifier.size(20.dp),
                         )
-                    }
-                    IconButton(
-                        onClick = { onMoveNavTabDown(tab) },
-                        enabled = index < preferences.navTabOrder.lastIndex,
-                        modifier = Modifier.testTag("nav_tab_move_down_${tab.name.lowercase()}"),
-                    ) {
+                        Spacer(Modifier.width(10.dp))
                         Icon(
-                            imageVector = Icons.Filled.ArrowDownward,
-                            contentDescription = "Move ${tab.label} down",
+                            imageVector = tabIcon,
+                            contentDescription = null,
+                            tint = if (isVisible) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                            },
                         )
-                    }
-                    Icon(
-                        imageVector = tabIcon,
-                        contentDescription = null,
-                        tint = if (isVisible) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                        },
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = tab.label,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (isVisible) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (!isVisible) {
-                        IconButton(
-                            onClick = { onOpenNavTab(tab) },
-                            modifier = Modifier.testTag("nav_tab_open_${tab.name.lowercase()}"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                contentDescription = "Open ${tab.label}",
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (isVisible) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (!isVisible) {
+                            IconButton(
+                                onClick = { onOpenNavTab(tab) },
+                                modifier = Modifier.testTag("nav_tab_open_${tab.name.lowercase()}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = "Open ${tab.label}",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                         }
+                        Switch(
+                            checked = isVisible,
+                            enabled = canHide,
+                            onCheckedChange = { checked -> onSetNavTabVisible(tab, checked) },
+                            modifier = Modifier.testTag("nav_tab_toggle_${tab.name.lowercase()}"),
+                        )
                     }
-                    Switch(
-                        checked = isVisible,
-                        enabled = canHide,
-                        onCheckedChange = { checked -> onSetNavTabVisible(tab, checked) },
-                        modifier = Modifier.testTag("nav_tab_toggle_${tab.name.lowercase()}"),
-                    )
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DownloadsSettingsContent(
     preferences: AudiumPreferences,
     onWifiAutoDownloadChange: (Boolean) -> Unit,
     onAutoDeletePlayedChange: (Boolean) -> Unit,
+    onDownloadRetentionChange: (DownloadRetention) -> Unit,
 ) {
+    val retentionSubtitle = when (preferences.downloadRetention) {
+        DownloadRetention.ALL -> "Keep all downloaded episodes until you delete them or they finish playing."
+        else -> "Keep episodes published within the ${preferences.downloadRetention.label.lowercase()}. Older downloads are removed and skipped during auto-download."
+    }
+
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
@@ -443,6 +468,44 @@ private fun DownloadsSettingsContent(
                 onCheckedChange = onAutoDeletePlayedChange,
                 testTag = "setting_autodelete_switch",
             )
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            )
+            Column(
+                modifier = Modifier.padding(vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Filled.Schedule,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "Keep downloaded episodes",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    DownloadRetention.entries.forEach { option ->
+                        FilterChip(
+                            selected = preferences.downloadRetention == option,
+                            onClick = { onDownloadRetentionChange(option) },
+                            label = { Text(option.label) },
+                            modifier = Modifier.testTag("setting_download_retention_${option.name.lowercase()}"),
+                        )
+                    }
+                }
+                Text(
+                    text = retentionSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -686,10 +749,18 @@ private fun BackupSettingsContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AndroidAutoSettingsContent(
     folderSummaries: List<FolderSummary>,
+    sortOrder: AutoFolderSortOrder,
+    onSortOrderChange: (AutoFolderSortOrder) -> Unit,
+    onSaveFolderOrder: (List<Long>) -> Unit,
 ) {
+    val sortedFolders = remember(folderSummaries, sortOrder) {
+        sortFolderSummaries(folderSummaries, sortOrder)
+    }
+
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
@@ -714,26 +785,81 @@ private fun AndroidAutoSettingsContent(
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
             }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                AutoFolderSortOrder.entries.forEach { option ->
+                    val icon = when (option) {
+                        AutoFolderSortOrder.NEWEST_FIRST -> Icons.Filled.Schedule
+                        AutoFolderSortOrder.ALPHABETICAL -> Icons.Filled.SortByAlpha
+                        AutoFolderSortOrder.MANUAL -> Icons.Filled.DragIndicator
+                    }
+                    FilterChip(
+                        selected = sortOrder == option,
+                        onClick = { onSortOrderChange(option) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                            )
+                        },
+                        label = { Text(option.label) },
+                        modifier = Modifier.testTag("auto_sort_${option.name.lowercase()}"),
+                    )
+                }
+            }
+
             Text(
-                text = "Audium exposes these folders directly to Android Auto with unlistened episodes ordered newest to oldest, plus a one-tap Mark Listened & Remove control.",
+                text = when (sortOrder) {
+                    AutoFolderSortOrder.NEWEST_FIRST ->
+                        "Folders with the newest unlistened episodes appear first across Android Auto tabs."
+                    AutoFolderSortOrder.ALPHABETICAL ->
+                        "Folders appear A–Z across Android Auto tabs."
+                    AutoFolderSortOrder.MANUAL ->
+                        "Long-press and drag any folder below to arrange the exact order shown in Android Auto."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
             )
 
-            if (folderSummaries.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    folderSummaries.forEachIndexed { idx, summary ->
+            if (sortedFolders.isNotEmpty()) {
+                ReorderableColumn(
+                    items = sortedFolders,
+                    itemKey = { it.folder.id },
+                    enabled = sortOrder == AutoFolderSortOrder.MANUAL,
+                    onOrderChange = { reordered ->
+                        onSaveFolderOrder(reordered.map { it.folder.id })
+                    },
+                ) { idx, summary, isDragging ->
+                    val folderId = summary.folder.id
+                    val swatch = folderColorSwatch(summary.folder.colorKey)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isDragging) {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        } else {
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
+                        },
+                        shadowElevation = if (isDragging) 6.dp else 0.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auto_folder_row_$folderId"),
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                         ) {
                             Text(
                                 text = "${idx + 1}.",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.width(22.dp),
+                                modifier = Modifier.width(24.dp),
                             )
-                            val swatch = folderColorSwatch(summary.folder.colorKey)
                             Icon(
                                 imageVector = folderIconForKey(summary.folder.iconKey),
                                 contentDescription = null,
@@ -751,6 +877,7 @@ private fun AndroidAutoSettingsContent(
                                     imageVector = Icons.Filled.Wifi,
                                     contentDescription = "Auto-download on Wi-Fi",
                                     tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(16.dp),
                                 )
                                 Spacer(Modifier.width(6.dp))
                             }
@@ -763,6 +890,15 @@ private fun AndroidAutoSettingsContent(
                                     MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
                                 },
                             )
+                            if (sortOrder == AutoFolderSortOrder.MANUAL) {
+                                Spacer(Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.Filled.DragIndicator,
+                                    contentDescription = "Drag to reorder ${summary.folder.name}",
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
                     }
                 }

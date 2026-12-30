@@ -39,6 +39,7 @@ data class FolderSummary(
     val unlistenedCount: Int,
     val downloadedCount: Int,
     val previewArtworks: List<String>,
+    val latestEpisodeAtMs: Long = 0L,
 )
 
 data class PodcastWithMeta(
@@ -55,11 +56,44 @@ enum class ThemeMode(val label: String) {
     TRUE_BLACK("True Black"),
 }
 
+enum class AutoFolderSortOrder(val label: String) {
+    NEWEST_FIRST("Newest first"),
+    ALPHABETICAL("Alphabetical"),
+    MANUAL("Manual"),
+}
+
+enum class DownloadRetention(
+    val label: String,
+    val maxAgeMs: Long?,
+) {
+    LAST_2_DAYS("Last 2 days", 2L * 24 * 60 * 60 * 1000L),
+    LAST_7_DAYS("Last 7 days", 7L * 24 * 60 * 60 * 1000L),
+    LAST_30_DAYS("Last 30 days", 30L * 24 * 60 * 60 * 1000L),
+    ALL("All", null),
+}
+
+fun sortFolderSummaries(
+    summaries: List<FolderSummary>,
+    sortOrder: AutoFolderSortOrder,
+): List<FolderSummary> = when (sortOrder) {
+    AutoFolderSortOrder.NEWEST_FIRST -> summaries.sortedWith(
+        compareByDescending<FolderSummary> { it.latestEpisodeAtMs }
+            .thenByDescending { it.folder.createdAtMs }
+            .thenBy { it.folder.name.lowercase() },
+    )
+    AutoFolderSortOrder.ALPHABETICAL -> summaries.sortedBy { it.folder.name.lowercase() }
+    AutoFolderSortOrder.MANUAL -> summaries.sortedWith(
+        compareBy<FolderSummary> { it.folder.sortOrder }
+            .thenBy { it.folder.createdAtMs },
+    )
+}
+
 data class FolderStatRow(
     val folderId: Long,
     val podcastCount: Int,
     val unlistenedCount: Int,
     val downloadedCount: Int,
+    val latestEpisodeAtMs: Long = 0L,
 )
 
 data class PodcastStatRow(
@@ -111,12 +145,15 @@ enum class NavTab(val route: String, val label: String) {
 data class AudiumPreferences(
     val wifiAutoDownloadEnabled: Boolean = false,
     val autoDeletePlayedDownloads: Boolean = true,
+    val downloadRetention: DownloadRetention = DownloadRetention.ALL,
     val defaultPlaybackSpeed: Float = 1.0f,
     val keepScreenAwakeInPlayer: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val useTrueBlackInDarkMode: Boolean = false,
     val useDynamicColor: Boolean = false,
     val showsGridView: Boolean = false,
+    val foldersGridView: Boolean = false,
+    val autoFolderSortOrder: AutoFolderSortOrder = AutoFolderSortOrder.NEWEST_FIRST,
     val navTabOrder: List<NavTab> = NavTab.DEFAULT_ORDER,
     val hiddenNavTabs: Set<NavTab> = emptySet(),
     val skipBackSeconds: Int = 10,

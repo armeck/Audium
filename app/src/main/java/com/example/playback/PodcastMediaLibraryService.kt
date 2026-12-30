@@ -28,6 +28,7 @@ import androidx.media3.session.SessionResult
 import com.example.AudiumApplication
 import com.example.MainActivity
 import com.example.R
+import com.example.data.local.AutoFolderSortOrder
 import com.example.data.local.EpisodeWithPodcast
 import com.example.data.repository.PodcastRepository
 import com.google.common.collect.ImmutableList
@@ -68,6 +69,9 @@ class PodcastMediaLibraryService : MediaLibraryService() {
 
     @Volatile
     private var currentPlaybackSpeed: Float = 1.0f
+
+    @Volatile
+    private var autoFolderSortOrder: AutoFolderSortOrder = AutoFolderSortOrder.NEWEST_FIRST
 
     private val markListenedCommand = SessionCommand(PlaybackCommands.ACTION_MARK_LISTENED_REMOVE, Bundle.EMPTY)
     private val skipBackCommand = SessionCommand(PlaybackCommands.ACTION_SKIP_BACK, Bundle.EMPTY)
@@ -205,6 +209,10 @@ class PodcastMediaLibraryService : MediaLibraryService() {
                         layoutChanged = true
                     }
                     exoPlayer.setPlaybackSpeed(initialSpeed)
+                }
+                if (prefs.autoFolderSortOrder != autoFolderSortOrder) {
+                    autoFolderSortOrder = prefs.autoFolderSortOrder
+                    session.notifyChildrenChanged(MediaIds.ROOT, Int.MAX_VALUE, null)
                 }
                 if (layoutChanged) {
                     session.setCustomLayout(buildCustomLayout())
@@ -651,9 +659,27 @@ class PodcastMediaLibraryService : MediaLibraryService() {
                 .build(),
         )
 
-        // Tabs 2..N: User's custom folders with transparent monochrome icons (prevents white squares on AA)
+        // Tabs 2..N: User's custom folders sorted per Android Auto browse order preference
+        val sortOrder = repository.preferencesRepository.getPreferencesOnce().autoFolderSortOrder
+        autoFolderSortOrder = sortOrder
         val folders = repository.getAllFoldersOnce()
-        for (folder in folders) {
+        val orderedFolders = when (sortOrder) {
+            AutoFolderSortOrder.NEWEST_FIRST -> folders.map { folder ->
+                val newestMs = repository.getFolderEpisodesOnce(folder.id)
+                    .firstOrNull()?.publishedAtMs ?: 0L
+                folder to newestMs
+            }.sortedWith(
+                compareByDescending<Pair<com.example.data.local.FolderEntity, Long>> { it.second }
+                    .thenByDescending { it.first.createdAtMs }
+                    .thenBy { it.first.name.lowercase() },
+            ).map { it.first }
+            AutoFolderSortOrder.ALPHABETICAL -> folders.sortedBy { it.name.lowercase() }
+            AutoFolderSortOrder.MANUAL -> folders.sortedWith(
+                compareBy<com.example.data.local.FolderEntity> { it.sortOrder }
+                    .thenBy { it.createdAtMs },
+            )
+        }
+        for (folder in orderedFolders) {
             result.add(buildFolderTabItem(folder))
         }
 

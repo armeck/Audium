@@ -23,12 +23,15 @@ class PreferencesRepository(private val context: Context) {
     private object Keys {
         val WIFI_AUTO_DOWNLOAD = booleanPreferencesKey("wifi_auto_download")
         val AUTO_DELETE_PLAYED = booleanPreferencesKey("auto_delete_played")
+        val DOWNLOAD_RETENTION = stringPreferencesKey("download_retention")
         val DEFAULT_SPEED = floatPreferencesKey("default_playback_speed")
         val KEEP_SCREEN_AWAKE = booleanPreferencesKey("keep_screen_awake")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val USE_TRUE_BLACK_IN_DARK = booleanPreferencesKey("use_true_black_in_dark_mode")
         val USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
         val SHOWS_GRID_VIEW = booleanPreferencesKey("shows_grid_view")
+        val FOLDERS_GRID_VIEW = booleanPreferencesKey("folders_grid_view")
+        val AUTO_FOLDER_SORT_ORDER = stringPreferencesKey("auto_folder_sort_order")
         val NAV_TAB_ORDER = stringPreferencesKey("nav_tab_order")
         val HIDDEN_NAV_TABS = stringPreferencesKey("hidden_nav_tabs")
         val SKIP_BACK_SECONDS = intPreferencesKey("skip_back_seconds")
@@ -43,15 +46,28 @@ class PreferencesRepository(private val context: Context) {
             runCatching { ThemeMode.valueOf(it) }.getOrNull()
         } ?: ThemeMode.SYSTEM
 
+        val rawSort = prefs[Keys.AUTO_FOLDER_SORT_ORDER]
+        val autoFolderSortOrder = rawSort?.let {
+            runCatching { AutoFolderSortOrder.valueOf(it) }.getOrNull()
+        } ?: AutoFolderSortOrder.NEWEST_FIRST
+
+        val rawRetention = prefs[Keys.DOWNLOAD_RETENTION]
+        val downloadRetention = rawRetention?.let {
+            runCatching { DownloadRetention.valueOf(it) }.getOrNull()
+        } ?: DownloadRetention.ALL
+
         AudiumPreferences(
             wifiAutoDownloadEnabled = prefs[Keys.WIFI_AUTO_DOWNLOAD] ?: false,
             autoDeletePlayedDownloads = prefs[Keys.AUTO_DELETE_PLAYED] ?: true,
+            downloadRetention = downloadRetention,
             defaultPlaybackSpeed = prefs[Keys.DEFAULT_SPEED] ?: 1.0f,
             keepScreenAwakeInPlayer = prefs[Keys.KEEP_SCREEN_AWAKE] ?: false,
             themeMode = themeMode,
             useTrueBlackInDarkMode = prefs[Keys.USE_TRUE_BLACK_IN_DARK] ?: false,
             useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: false,
             showsGridView = prefs[Keys.SHOWS_GRID_VIEW] ?: false,
+            foldersGridView = prefs[Keys.FOLDERS_GRID_VIEW] ?: false,
+            autoFolderSortOrder = autoFolderSortOrder,
             navTabOrder = NavTab.parseOrder(prefs[Keys.NAV_TAB_ORDER]),
             hiddenNavTabs = NavTab.parseHidden(prefs[Keys.HIDDEN_NAV_TABS]),
             skipBackSeconds = (prefs[Keys.SKIP_BACK_SECONDS] ?: 10).coerceIn(5, 120),
@@ -69,6 +85,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setAutoDeletePlayed(enabled: Boolean) {
         context.audiumDataStore.edit { it[Keys.AUTO_DELETE_PLAYED] = enabled }
+    }
+
+    suspend fun setDownloadRetention(retention: DownloadRetention) {
+        context.audiumDataStore.edit { it[Keys.DOWNLOAD_RETENTION] = retention.name }
     }
 
     suspend fun setDefaultPlaybackSpeed(speed: Float) {
@@ -93,6 +113,14 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setShowsGridView(enabled: Boolean) {
         context.audiumDataStore.edit { it[Keys.SHOWS_GRID_VIEW] = enabled }
+    }
+
+    suspend fun setFoldersGridView(enabled: Boolean) {
+        context.audiumDataStore.edit { it[Keys.FOLDERS_GRID_VIEW] = enabled }
+    }
+
+    suspend fun setAutoFolderSortOrder(order: AutoFolderSortOrder) {
+        context.audiumDataStore.edit { it[Keys.AUTO_FOLDER_SORT_ORDER] = order.name }
     }
 
     suspend fun setNavTabOrder(order: List<NavTab>) {

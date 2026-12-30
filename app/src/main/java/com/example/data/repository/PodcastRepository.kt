@@ -87,6 +87,7 @@ class PodcastRepository(
                 unlistenedCount = st?.unlistenedCount ?: 0,
                 downloadedCount = st?.downloadedCount ?: 0,
                 previewArtworks = artworks,
+                latestEpisodeAtMs = st?.latestEpisodeAtMs ?: 0L,
             )
         }
     }
@@ -311,18 +312,27 @@ class PodcastRepository(
             )
         }
         val insertResults = if (entities.isNotEmpty()) dao.insertEpisodesIgnore(entities) else emptyList()
-        val newlyAddedIds = insertResults.filter { it > 0L }
+        val newlyAddedPairs = entities.zip(insertResults).filter { (_, rowId) -> rowId > 0L }
+        val newlyAddedIds = newlyAddedPairs.map { (_, rowId) -> rowId }
 
         val folderIds = dao.getFolderIdsForPodcastOnce(podcast.id)
-        if (newlyAddedIds.isNotEmpty()) {
-            val prefs = preferencesRepository.getPreferencesOnce()
+        val prefs = preferencesRepository.getPreferencesOnce()
+        val cutoffMs = prefs.downloadRetention.maxAgeMs?.let { System.currentTimeMillis() - it }
+
+        if (newlyAddedPairs.isNotEmpty()) {
             val folders = folderIds.mapNotNull { dao.getFolderOnce(it) }
             val shouldAutoDownload = prefs.wifiAutoDownloadEnabled || folders.any { it.autoDownloadEnabled }
             if (shouldAutoDownload) {
-                newlyAddedIds.take(3).forEach { epId ->
-                    enqueueDownload(epId, requireUnmetered = true)
-                }
+                newlyAddedPairs
+                    .filter { (ep, _) -> cutoffMs == null || ep.publishedAtMs == 0L || ep.publishedAtMs >= cutoffMs }
+                    .take(3)
+                    .forEach { (_, epId) ->
+                        enqueueDownload(epId, requireUnmetered = true)
+                    }
             }
+        }
+        if (cutoffMs != null) {
+            pruneExpiredDownloads()
         }
 
         val targets = buildList {
@@ -554,6 +564,15 @@ class PodcastRepository(
         val played = dao.getListenedDownloadedEpisodesOnce()
         played.forEach { deleteEpisodeDownload(it.id) }
         played.size
+    }
+
+    suspend fun pruneExpiredDownloads(): Int = withContext(Dispatchers.IO) {
+        val maxAgeMs = preferencesRepository.getPreferencesOnce().downloadRetention.maxAgeMs
+            ?: return@withContext 0
+        val cutoffMs = System.currentTimeMillis() - maxAgeMs
+        val expired = dao.getExpiredDownloadedEpisodesOnce(cutoffMs)
+        expired.forEach { deleteEpisodeDownload(it.id) }
+        expired.size
     }
 
     suspend fun notifyDownloadsChanged(episodeId: Long) = withContext(Dispatchers.IO) {

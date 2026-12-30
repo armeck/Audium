@@ -143,7 +143,10 @@ interface AudiumDao {
                COUNT(DISTINCT CASE
                  WHEN e.id IS NOT NULL AND e.isListened = 0 AND ex.episodeId IS NULL
                       AND e.downloadStatus = 'DOWNLOADED' AND e.localFilePath IS NOT NULL THEN e.id
-               END) AS downloadedCount
+               END) AS downloadedCount,
+               COALESCE(MAX(CASE
+                 WHEN e.id IS NOT NULL AND e.isListened = 0 AND ex.episodeId IS NULL THEN e.publishedAtMs
+               END), 0) AS latestEpisodeAtMs
         FROM folders f
         LEFT JOIN folder_podcast_cross_ref fp ON fp.folderId = f.id
         LEFT JOIN episodes e ON e.podcastId = fp.podcastId
@@ -314,6 +317,9 @@ interface AudiumDao {
 
     @Query("SELECT * FROM episodes WHERE downloadStatus = 'DOWNLOADED' AND isListened = 1")
     suspend fun getListenedDownloadedEpisodesOnce(): List<EpisodeEntity>
+
+    @Query("SELECT * FROM episodes WHERE downloadStatus = 'DOWNLOADED' AND publishedAtMs > 0 AND publishedAtMs < :cutoffMs")
+    suspend fun getExpiredDownloadedEpisodesOnce(cutoffMs: Long): List<EpisodeEntity>
 
     @Query("UPDATE episodes SET playbackPositionMs = :positionMs WHERE id = :episodeId")
     suspend fun updatePlaybackPosition(episodeId: Long, positionMs: Long)

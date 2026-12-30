@@ -559,7 +559,9 @@ private fun AudiumApp(
                                 folderSummaries = folderSummaries,
                                 podcasts = podcastsWithMeta,
                                 isRefreshing = isRefreshing,
+                                isGridView = preferences.foldersGridView,
                                 bottomPaddingDp = if (useNavRail && miniPlayerVisible) 84 else 0,
+                                onToggleViewMode = viewModel::setFoldersGridView,
                                 onFolderClick = { folderId ->
                                     navController.navigate(Routes.folderDetail(folderId))
                                 },
@@ -761,6 +763,7 @@ private fun AudiumApp(
                                 onBackClick = { navController.popBackStack() },
                                 onWifiAutoDownloadChange = viewModel::setWifiAutoDownload,
                                 onAutoDeletePlayedChange = viewModel::setAutoDeletePlayed,
+                                onDownloadRetentionChange = viewModel::setDownloadRetention,
                                 onDefaultSpeedChange = viewModel::setPlaybackSpeed,
                                 onSkipBackSecondsChange = viewModel::setSkipBackSeconds,
                                 onSkipForwardSecondsChange = viewModel::setSkipForwardSeconds,
@@ -769,14 +772,15 @@ private fun AudiumApp(
                                 onThemeModeChange = viewModel::setThemeMode,
                                 onUseTrueBlackInDarkModeChange = viewModel::setUseTrueBlackInDarkMode,
                                 onUseDynamicColorChange = viewModel::setUseDynamicColor,
-                                onMoveNavTabUp = viewModel::moveNavTabUp,
-                                onMoveNavTabDown = viewModel::moveNavTabDown,
+                                onSaveNavTabOrder = viewModel::setNavTabOrder,
                                 onSetNavTabVisible = viewModel::setNavTabVisible,
                                 onResetNavTabs = viewModel::resetNavTabs,
                                 onOpenNavTab = { tab -> navigateToTopLevel(tab.route) },
                                 onResetListeningTime = viewModel::resetListenedSeconds,
                                 onImportOpmlClick = ::launchOpmlImport,
                                 onExportOpmlClick = ::launchOpmlExport,
+                                onAutoFolderSortOrderChange = viewModel::setAutoFolderSortOrder,
+                                onSaveFolderOrder = viewModel::setFolderOrder,
                             )
                         }
                     }

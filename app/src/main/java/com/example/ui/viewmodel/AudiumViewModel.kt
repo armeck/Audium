@@ -6,6 +6,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AudiumApplication
 import com.example.data.local.AudiumPreferences
+import com.example.data.local.AutoFolderSortOrder
+import com.example.data.local.DownloadRetention
 import com.example.data.local.EpisodeWithPodcast
 import com.example.data.local.FolderEntity
 import com.example.data.local.FolderRemovalUndo
@@ -392,6 +394,13 @@ class AudiumViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun setFolderOrder(orderedFolderIds: List<Long>) {
+        if (orderedFolderIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.moveFolderOrder(orderedFolderIds)
+        }
+    }
+
     fun setPodcastFolders(podcastId: Long, folderIds: Set<Long>) {
         viewModelScope.launch {
             repository.setPodcastFolders(podcastId, folderIds)
@@ -516,6 +525,17 @@ class AudiumViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { repository.preferencesRepository.setAutoDeletePlayed(enabled) }
     }
 
+    fun setDownloadRetention(retention: DownloadRetention) {
+        viewModelScope.launch {
+            repository.preferencesRepository.setDownloadRetention(retention)
+            val removed = repository.pruneExpiredDownloads()
+            if (removed > 0) {
+                val noun = if (removed == 1) "download" else "downloads"
+                _events.tryEmit(UiMessageEvent.Info("Removed $removed older $noun"))
+            }
+        }
+    }
+
     fun setKeepScreenAwake(enabled: Boolean) {
         viewModelScope.launch { repository.preferencesRepository.setKeepScreenAwake(enabled) }
     }
@@ -536,26 +556,17 @@ class AudiumViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { repository.preferencesRepository.setShowsGridView(enabled) }
     }
 
-    fun moveNavTabUp(tab: NavTab) {
-        val current = preferences.value.navTabOrder.toMutableList()
-        val idx = current.indexOf(tab)
-        if (idx > 0) {
-            val tmp = current[idx - 1]
-            current[idx - 1] = current[idx]
-            current[idx] = tmp
-            viewModelScope.launch { repository.preferencesRepository.setNavTabOrder(current) }
-        }
+    fun setFoldersGridView(enabled: Boolean) {
+        viewModelScope.launch { repository.preferencesRepository.setFoldersGridView(enabled) }
     }
 
-    fun moveNavTabDown(tab: NavTab) {
-        val current = preferences.value.navTabOrder.toMutableList()
-        val idx = current.indexOf(tab)
-        if (idx in 0 until current.lastIndex) {
-            val tmp = current[idx + 1]
-            current[idx + 1] = current[idx]
-            current[idx] = tmp
-            viewModelScope.launch { repository.preferencesRepository.setNavTabOrder(current) }
-        }
+    fun setAutoFolderSortOrder(order: AutoFolderSortOrder) {
+        viewModelScope.launch { repository.preferencesRepository.setAutoFolderSortOrder(order) }
+    }
+
+    fun setNavTabOrder(order: List<NavTab>) {
+        if (order.isEmpty()) return
+        viewModelScope.launch { repository.preferencesRepository.setNavTabOrder(order) }
     }
 
     fun setNavTabVisible(tab: NavTab, visible: Boolean) {
@@ -567,7 +578,7 @@ class AudiumViewModel(application: Application) : AndroidViewModel(application) 
     fun resetNavTabs() {
         viewModelScope.launch {
             repository.preferencesRepository.resetNavTabs()
-            _events.tryEmit(UiMessageEvent.Info("Navigation bar reset to default"))
+            _events.tryEmit(UiMessageEvent.Info("Navigation Bar reset to default"))
         }
     }
 
