@@ -401,10 +401,9 @@ class PodcastMediaLibraryService : MediaLibraryService() {
                 }
                 MediaIds.parseFolderId(parentId) != null -> {
                     val folderId = MediaIds.parseFolderId(parentId)!!
-                    // Show subscribed podcasts in this folder as a cover-art grid (matching Pocket Casts)
-                    repository.getPodcastsInFolderOnce(folderId).map { podcast ->
-                        podcast.toShowMediaItem(folderId = folderId)
-                    }
+                    // List unlistened episodes from all subscriptions in this folder newest first
+                    repository.getFolderEpisodesOnce(folderId)
+                        .map { it.toMediaItem(folderId = folderId) }
                 }
                 MediaIds.parseShowId(parentId) != null -> {
                     val showId = MediaIds.parseShowId(parentId)!!
@@ -415,10 +414,10 @@ class PodcastMediaLibraryService : MediaLibraryService() {
                 }
                 else -> emptyList()
             }
-            val responseExtras = when {
-                parentId == MediaIds.ROOT || parentId == MediaIds.SHOWS || MediaIds.parseFolderId(parentId) != null ->
-                    buildGridBrowsableExtras()
-                else -> buildListPlayableExtras()
+            val responseExtras = if (parentId == MediaIds.ROOT) {
+                buildGridBrowsableExtras()
+            } else {
+                buildListPlayableExtras()
             }
             val responseParams = LibraryParams.Builder()
                 .setExtras(responseExtras)
@@ -641,7 +640,7 @@ class PodcastMediaLibraryService : MediaLibraryService() {
     private suspend fun buildRootItems(): List<MediaItem> {
         val result = mutableListOf<MediaItem>()
 
-        // Tab 1: Podcasts — full cover-art grid of all subscribed shows (matches Pocket Casts layout)
+        // Tab 1: Podcasts — list view of all subscribed shows (only home screen uses grid mode)
         result.add(
             MediaItem.Builder()
                 .setMediaId(MediaIds.SHOWS)
@@ -653,7 +652,7 @@ class PodcastMediaLibraryService : MediaLibraryService() {
                         .setIsBrowsable(true)
                         .setIsPlayable(false)
                         .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS)
-                        .setExtras(buildGridBrowsableExtras())
+                        .setExtras(buildListPlayableExtras())
                         .build(),
                 )
                 .build(),
@@ -706,11 +705,12 @@ class PodcastMediaLibraryService : MediaLibraryService() {
     }
 
     private suspend fun buildFolderTabItem(folder: com.example.data.local.FolderEntity): MediaItem {
-        val showCount = repository.getPodcastsInFolderOnce(folder.id).size
-        val subtitle = when (showCount) {
-            0 -> "No shows yet"
-            1 -> "1 show"
-            else -> "$showCount shows"
+        val episodeCount = repository.getFolderEpisodesOnce(folder.id).size
+        val subtitle = when {
+            episodeCount == 0 -> "All caught up"
+            episodeCount == 1 -> "1 new episode"
+            episodeCount >= 100 -> "100+ new episodes"
+            else -> "$episodeCount new episodes"
         }
         return MediaItem.Builder()
             .setMediaId(MediaIds.folder(folder.id))
@@ -722,7 +722,7 @@ class PodcastMediaLibraryService : MediaLibraryService() {
                     .setIsBrowsable(true)
                     .setIsPlayable(false)
                     .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS)
-                    .setExtras(buildGridBrowsableExtras())
+                    .setExtras(buildListPlayableExtras())
                     .build(),
             )
             .build()
