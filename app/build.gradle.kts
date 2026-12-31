@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.audium.qtxvmk"
     minSdk = 24
     targetSdk = 37
-    versionCode = providers.gradleProperty("ciVersionCode").orNull?.toIntOrNull() ?: 7
-    versionName = providers.gradleProperty("ciVersionName").orNull?.takeIf { it.isNotBlank() } ?: "7.0"
+    versionCode = 7
+    versionName = "0.2.0-beta.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -67,6 +67,19 @@ android {
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
+  }
+}
+
+androidComponents {
+  onVariants { variant ->
+    val ciCode = providers.gradleProperty("ciVersionCode").orNull?.toIntOrNull()
+    val ciName = providers.gradleProperty("ciVersionName").orNull?.takeIf { it.isNotBlank() }
+    if (ciCode != null || ciName != null) {
+      variant.outputs.forEach { output ->
+        if (ciCode != null) output.versionCode.set(ciCode)
+        if (ciName != null) output.versionName.set(ciName)
+      }
+    }
   }
 }
 
